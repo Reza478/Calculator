@@ -9,6 +9,9 @@ struct Verb: Codable, Hashable {
     let perf: String
     let past: [String]
     let imp: [String]
+    let k1: [String]
+    let k2: [String]
+    let kasus: String
     var short: String { "er \(pres[2]) · \(prat) · \(perf)" }
 }
 
@@ -74,6 +77,7 @@ final class Store: ObservableObject {
     @Published var boxes: [String: Int] { didSet { d.set(boxes, forKey: "boxes") } }
     @Published var due: [String: Double] { didSet { d.set(due, forKey: "due") } }
     @Published var streak: Int { didSet { d.set(streak, forKey: "streak") } }
+    @Published var xp: Int { didSet { d.set(xp, forKey: "xp") } }
     @Published var today: Int { didSet { d.set(today, forKey: "today") } }
     private var lastDay: Double { didSet { d.set(lastDay, forKey: "lastDay") } }
     private let d = UserDefaults.standard
@@ -87,6 +91,7 @@ final class Store: ObservableObject {
         due = u.dictionary(forKey: "due") as? [String: Double] ?? [:]
         streak = u.integer(forKey: "streak")
         today = u.integer(forKey: "today")
+        xp = u.integer(forKey: "xp")
         lastDay = u.double(forKey: "lastDay")
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         refreshDay()
@@ -108,6 +113,7 @@ final class Store: ObservableObject {
             lastDay = Date().timeIntervalSince1970
         }
         today += 1
+        xp += correct ? 10 : 2
         let key = String(id)
         let box = correct ? min((boxes[key] ?? 0) + 1, 5) : 0
         boxes[key] = box
@@ -123,7 +129,7 @@ final class Store: ObservableObject {
     }
 
     func reset() {
-        known = []; stars = []; boxes = [:]; due = [:]; streak = 0; today = 0; lastDay = 0
+        known = []; stars = []; boxes = [:]; due = [:]; streak = 0; today = 0; xp = 0; lastDay = 0
     }
 
     func toggleStar(_ id: Int) {
@@ -151,6 +157,7 @@ let canvas = LinearGradient(colors: [Color.orange.opacity(0.10), Color.pink.opac
 struct WortApp: App {
     @StateObject private var store = Store()
     @AppStorage("theme") private var theme = 0
+    @AppStorage("seen") private var seen = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -158,14 +165,18 @@ struct WortApp: App {
             TabView {
                 HomeView().tabItem { Label("خانه", systemImage: "house.fill") }
                 SearchView().tabItem { Label("جستجو", systemImage: "magnifyingglass") }
+                GrammarView().tabItem { Label("گرامر", systemImage: "graduationcap.fill") }
                 PracticeView().tabItem { Label("تمرین", systemImage: "bolt.fill") }
-                ProfileView().tabItem { Label("پیشرفت", systemImage: "chart.bar.fill") }
+                ProfileView().tabItem { Label("پروفایل", systemImage: "person.fill") }
             }
             .environmentObject(store)
             .environment(\.layoutDirection, .rightToLeft)
             .tint(brand)
             .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
             .onChange(of: phase) { _ in store.refreshDay() }
+            .fullScreenCover(isPresented: Binding(get: { !seen }, set: { seen = !$0 })) {
+                Onboarding(seen: $seen).environment(\.layoutDirection, .rightToLeft)
+            }
         }
     }
 }
@@ -479,6 +490,19 @@ struct VerbSections: View {
                 line("Sie", verb.imp[2])
             }
         }
+        if !verb.kasus.isEmpty {
+            Section("حالت (Kasus)") { Text(verb.kasus).bold() }
+        }
+        Section("Konjunktiv I") {
+            ForEach(0..<6, id: \.self) { i in
+                if !verb.k1[i].isEmpty { line(persons[i], verb.k1[i]) }
+            }
+        }
+        Section("Konjunktiv II") {
+            ForEach(0..<6, id: \.self) { i in
+                if !verb.k2[i].isEmpty { line(persons[i], verb.k2[i]) }
+            }
+        }
         Section("شکل‌های اصلی") {
             line("Infinitiv", verb.inf)
             line("Präteritum", verb.prat)
@@ -701,6 +725,7 @@ struct ProfileView: View {
         let weak = all.filter { store.boxes[String($0.n)] == 0 }
         return NavigationStack {
             List {
+                Section { StudentCard() }
                 Section("آمار") {
                     stat("یاد گرفته", "checkmark.circle.fill", store.known.count)
                     stat("روز پیاپی", "flame.fill", store.streak)
@@ -740,7 +765,7 @@ struct ProfileView: View {
                     contact("ایمیل", "rezawafa91@gmail.com", "envelope.fill", "mailto:rezawafa91@gmail.com")
                 }
             }
-            .navigationTitle("پیشرفت من")
+            .navigationTitle("پروفایل دانش‌آموز")
             .confirmationDialog("همه پیشرفت پاک شود؟", isPresented: $confirm, titleVisibility: .visible) {
                 Button("پاک کن", role: .destructive) { store.reset() }
             }
@@ -950,5 +975,193 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "آلمانی یا دری")
             .autocorrectionDisabled()
         }
+    }
+}
+
+struct Onboarding: View {
+    @Binding var seen: Bool
+    @State private var page = 0
+    let pages = [("hand.wave.fill", "خوش آمدید", "واژه‌نامه آلمانی – دری از A1 تا C1، ساخته رضا وفا."),
+                 ("square.grid.2x2.fill", "۵۰۰۰ لغت", "دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها."),
+                 ("bolt.fill", "تمرین هوشمند", "فلش‌کارت، کوییز، تمرین شنیداری و مرور فاصله‌دار."),
+                 ("graduationcap.fill", "گرامر و پروفایل", "گرامر را گام به گام بیاموزید، امتیاز بگیرید و پیشرفت خود را ببینید.")]
+    var body: some View {
+        VStack {
+            TabView(selection: $page) {
+                ForEach(0..<4, id: \.self) { i in
+                    VStack(spacing: 24) {
+                        Image(systemName: pages[i].0).font(.system(size: 90)).foregroundColor(.white)
+                            .frame(width: 210, height: 210).background(brandGradient).clipShape(Circle())
+                        Text(pages[i].1).font(.largeTitle.bold())
+                        Text(pages[i].2).font(.title3).multilineTextAlignment(.center).foregroundColor(.secondary)
+                    }
+                    .padding(28).tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            Button { if page < 3 { withAnimation { page += 1 } } else { seen = true } } label: {
+                Text(page < 3 ? "بعدی" : "شروع").font(.headline).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).padding()
+        }
+    }
+}
+
+let ranks = [(0, "🌱", "Anfänger"), (100, "📖", "Lernender"), (500, "💪", "Fortgeschritten"), (1500, "🏆", "Experte"), (4000, "🌟", "Meister")]
+
+struct StudentCard: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("name") private var name = ""
+    var body: some View {
+        let r = ranks.lastIndex { store.xp >= $0.0 } ?? 0
+        let next = r < 4 ? ranks[r + 1].0 : max(store.xp, 1)
+        return VStack(spacing: 12) {
+            Text(ranks[r].1).font(.system(size: 60)).frame(width: 110, height: 110)
+                .background(brand.opacity(0.1)).clipShape(Circle())
+            TextField("نام خود را بنویسید", text: $name).font(.title2.bold()).multilineTextAlignment(.center)
+            Text("\(ranks[r].2) · \(store.xp) XP").foregroundColor(brand)
+            ProgressView(value: Double(min(store.xp, next)), total: Double(next))
+            HStack {
+                ForEach(0..<5, id: \.self) { i in
+                    Text(ranks[i].1).font(.title2).opacity(i <= r ? 1 : 0.3).frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+struct Topic: Identifiable {
+    let id: String
+    let de: String
+    let icon: String
+    let color: Color
+    let parts: [(String, String)]
+}
+
+let topics = [
+    Topic(id: "حروف اضافه", de: "Präpositionen", icon: "arrow.left.arrow.right", color: .indigo, parts: [
+        ("همیشه Akkusativ", "durch، für، gegen، ohne، um، bis\nDas ist für den Vater."),
+        ("همیشه Dativ", "aus، bei، mit، nach، seit، von، zu، gegenüber\nIch fahre mit dem Bus."),
+        ("دوگانه (Wechsel)", "an، auf، hinter، in، neben، über، unter، vor، zwischen\nکجا می‌رود؟ (wohin) Akk: Ich gehe in die Schule.\nکجا است؟ (wo) Dat: Ich bin in der Schule."),
+        ("Genitiv", "während، wegen، trotz، statt\nwegen des Wetters")]),
+    Topic(id: "صرف فعل", de: "Konjugation", icon: "arrow.triangle.branch", color: .blue, parts: [
+        ("پسوندهای حال", "ich -e، du -st، er -t، wir -en، ihr -t، sie -en"),
+        ("Konjunktiv I", "برای نقل قول غیرمستقیم: Er sagt, er sei krank."),
+        ("Konjunktiv II", "آرزو، شرط و خواهش مؤدبانه: Wenn ich Zeit hätte, würde ich kommen.")]),
+    Topic(id: "زمان گذشته", de: "Perfekt & Präteritum", icon: "clock.fill", color: .purple, parts: [
+        ("Perfekt (بیشتر در گفتار)", "haben/sein + Partizip II\nIch habe gegessen. Ich bin gegangen."),
+        ("sein چه وقت؟", "حرکت از جایی به جایی یا تغییر حالت: fahren، aufstehen؛ همچنین sein و bleiben."),
+        ("Präteritum (بیشتر در نوشتار)", "Ich ging. Er machte. Ich war، ich hatte در گفتار هم رایج است.")]),
+    Topic(id: "ضمایر", de: "Pronomen", icon: "person.fill", color: .teal, parts: [
+        ("Nominativ", "ich، du، er، sie، es، wir، ihr، sie/Sie"),
+        ("Akkusativ", "mich، dich، ihn، sie، es، uns، euch، sie/Sie"),
+        ("Dativ", "mir، dir، ihm، ihr، ihm، uns، euch، ihnen/Ihnen")]),
+    Topic(id: "صرف صفت", de: "Adjektivdeklination", icon: "paintpalette.fill", color: .orange, parts: [
+        ("بعد از der/die/das", "Nom: der gute، die gute، das gute، die guten\nAkk: den guten، die gute، das gute، die guten\nDat: dem guten، der guten، dem guten، den guten"),
+        ("بعد از ein/kein/mein", "Nom: ein guter، eine gute، ein gutes، keine guten\nAkk: einen guten، eine gute، ein gutes، keine guten\nDat: einem guten، einer guten، einem guten، keinen guten"),
+        ("بدون حرف تعریف", "Nom: guter، gute، gutes، gute\nAkk: guten، gute، gutes، gute\nDat: gutem، guter، gutem، guten")]),
+    Topic(id: "نکات گرامری", de: "Grammatik-Tipps", icon: "lightbulb.fill", color: .yellow, parts: [
+        ("جای فعل", "در جمله خبری فعل در جای دوم است: Heute lerne ich Deutsch."),
+        ("جمله فرعی", "بعد از weil، dass، wenn فعل در آخر می‌آید."),
+        ("حرف تعریف", "-ung، -heit، -keit → die\n-chen، -lein → das")])
+]
+
+struct GrammarView: View {
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(topics) { t in
+                    NavigationLink {
+                        List {
+                            ForEach(t.parts, id: \.0) { p in
+                                Section(p.0) { Text(p.1).lineSpacing(6) }
+                            }
+                        }
+                        .navigationTitle(t.id)
+                    } label: { label(t.id, t.de, t.icon, t.color) }
+                }
+                NavigationLink { VerbList(irregular: false) } label: { label("جدول‌های صرف", "Alle Verben", "tablecells", .green) }
+                NavigationLink { VerbList(irregular: true) } label: { label("فعل‌های بی‌قاعده", "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
+                NavigationLink { Builder() } label: { label("جمله‌ساز", "Satzbauer", "hammer.fill", .pink) }
+            }
+            .navigationTitle("گرامر")
+        }
+    }
+    func label(_ fa: String, _ de: String, _ icon: String, _ color: Color) -> some View {
+        HStack(spacing: 14) {
+            IconBadge(name: icon, color: color)
+            VStack(alignment: .leading) {
+                Text(fa).font(.headline)
+                Text(de).font(.caption).foregroundColor(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+struct VerbList: View {
+    let irregular: Bool
+    @State private var query = ""
+    var list: [Word] {
+        Book.shared.words.filter { w in
+            guard let v = w.verb else { return false }
+            let first = v.past[2].split(separator: " ").first ?? ""
+            if irregular && (first.hasSuffix("te") || first.isEmpty) { return false }
+            return query.isEmpty || v.inf.localizedCaseInsensitiveContains(query)
+        }
+    }
+    var body: some View {
+        List(list) { WordRow(word: $0) }
+            .searchable(text: $query)
+            .navigationTitle(irregular ? "فعل‌های بی‌قاعده" : "جدول‌های صرف")
+    }
+}
+
+struct Builder: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("level") private var level = 0
+    @State private var word: Word?
+    @State private var parts: [String] = []
+    @State private var picked: [Int] = []
+
+    var body: some View {
+        VStack(spacing: 20) {
+            LevelPicker(level: $level)
+            if let w = word {
+                Text(w.exfa).font(.title3)
+                Text(picked.map { parts[$0] }.joined(separator: " "))
+                    .font(.title2).frame(maxWidth: .infinity, minHeight: 90).modifier(Panel())
+                    .environment(\.layoutDirection, .leftToRight)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) {
+                    ForEach(parts.indices, id: \.self) { i in
+                        Button(parts[i]) { picked.append(i) }
+                            .buttonStyle(.bordered).disabled(picked.contains(i))
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                if picked.count == parts.count {
+                    let right = picked.map { parts[$0] } == w.ex.split(separator: " ").map(String.init)
+                    Text(right ? "درست است ✅" : "جمله کتاب: \(w.ex)").foregroundColor(right ? .green : .red)
+                }
+                HStack {
+                    Button("پاک کردن") { picked = [] }
+                    Spacer()
+                    Button("جمله بعدی") { load() }.buttonStyle(.borderedProminent)
+                }
+            }
+            Spacer()
+        }
+        .padding()
+        .navigationTitle("جمله‌ساز")
+        .onAppear { load() }
+        .onChange(of: level) { _ in load() }
+    }
+
+    func load() {
+        picked = []
+        word = pool(level).filter { $0.ex.split(separator: " ").count > 2 }.randomElement()
+        parts = word?.ex.split(separator: " ").map(String.init).shuffled() ?? []
     }
 }
