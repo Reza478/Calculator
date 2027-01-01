@@ -33,6 +33,7 @@ struct Word: Codable, Identifiable, Hashable {
     let kasus: String?
     let en: String?
     let exen: String?
+    let rek: String?
     var meaning: String { isEnglish ? (en ?? fa) : fa }
     var exMeaning: String { isEnglish ? (exen ?? exfa) : exfa }
     var title: String { verb?.inf ?? de }
@@ -249,6 +250,14 @@ struct HomeView: View {
             }
             .background(canvas.ignoresSafeArea())
             .navigationTitle("Einfach Deutsch")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Einfach Deutsch")
+                        .font(.title2.weight(.heavy))
+                        .foregroundColor(brand)
+                }
+            }
         }
     }
 
@@ -443,6 +452,9 @@ struct PracticeView: View {
                         row("arrow.clockwise", brand, L("مرور امروز", "Today’s review"), L("\(store.dueWords.count) لغت آماده مرور", "\(store.dueWords.count) words due"))
                     }
                     .disabled(store.dueWords.isEmpty)
+                    NavigationLink { Builder().lesson(satzLesson) } label: {
+                        row("hammer.fill", .pink, L("جمله‌ساز", "Sentence builder"), "Satzbauer")
+                    }
                     ForEach(Mode.allCases) { m in
                         Button { session = makeSession(m, pool(level)) } label: {
                             row(m.icon, m.color, m.title, L("۲۰ سوال تصادفی", "20 random questions"))
@@ -800,6 +812,7 @@ struct ProfileView: View {
                     .overlay(Circle().stroke(brand, lineWidth: 4))
             }
             Text(L("رضا وفا", "Reza Wafa")).font(.title2.bold())
+            Text(L("سازندهٔ برنامهٔ Einfach Deutsch", "Creator of the Einfach Deutsch app")).font(.headline).foregroundColor(brand)
             Text(L("مؤلف واژه‌نامه آلمانی – دری", "Author of the German–Dari dictionary")).foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -838,6 +851,9 @@ struct Tags: View {
             tag(trName(word.pos), .gray)
             if let k = word.verb?.kasus ?? word.kasus, !k.isEmpty {
                 tag(trName(short(k)), .teal)
+            }
+            if let rek = word.rek {
+                tag(rek, .indigo)
             }
         }
     }
@@ -925,6 +941,11 @@ struct DetailView: View {
                 Text(word.meaning).font(.title2)
                 Button { store.say(word.title) } label: {
                     Label(L("تلفظ لغت", "Pronounce word"), systemImage: "speaker.wave.2.fill")
+                }
+            }
+            if let rek = word.rek {
+                Section(L("حرف اضافه و حالت", "Preposition and case")) {
+                    German(text: "\(word.title) \(rek)").font(.headline)
                 }
             }
             if let v = word.verb {
@@ -1219,7 +1240,11 @@ Wegen ___ Wetters bleiben wir hier.|des|dem|den
 """
 
 struct PrepQuiz: View {
-    @State private var items = pairs(quizText).shuffled()
+    @State private var items: [[String]]
+
+    init(source: String = quizText) {
+        _items = State(initialValue: pairs(source).shuffled())
+    }
     @State private var i = 0
     @State private var score = 0
     @State private var options: [String] = []
@@ -1819,9 +1844,14 @@ struct GrammarView: View {
                     } label: { label(L("زمان گذشته", "Past tense"), "Perfekt & Präteritum", "clock.fill", .purple) }
                     NavigationLink { PronounView().lesson(pronLesson) } label: { label(L("ضمایر", "Pronouns"), "Pronomen", "person.fill", .teal) }
                     NavigationLink { AdjView().lesson(adjLesson) } label: { label(L("صفت‌ها", "Adjectives"), "Adjektivdeklination", "paintpalette.fill", .orange) }
-                    NavigationLink { Builder().lesson(satzLesson) } label: { label(L("جمله‌ساز", "Sentence builder"), "Satzbauer", "hammer.fill", .pink) }
+                    NavigationLink { LessonView(title: L("ساختار جمله", "Sentence structure"), text: satzLesson) } label: { label(L("ساختار جمله", "Sentence structure"), "Satzbau", "text.alignleft", .pink) }
                     NavigationLink { TipsView().lesson(tipLesson) } label: { label(L("نکات گرامری", "Grammar tips"), "Grammatik-Tipps", "lightbulb.fill", .yellow) }
                     NavigationLink { VerbList(irregular: true).lesson(irrLesson) } label: { label(L("فعل‌های بی‌قاعده", "Irregular verbs"), "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
+                }
+                Section(L("درس‌های بیشتر با آزمون", "More lessons with quizzes")) {
+                    ForEach(moreTopics) { t in
+                        NavigationLink { MoreLesson(topic: t) } label: { label(isEnglish ? t.en : t.fa, t.id, t.icon, t.color) }
+                    }
                 }
             }
             .navigationTitle(L("گرامر", "Grammar"))
@@ -1844,6 +1874,7 @@ struct Badge: Identifiable {
     let icon: String
     let value: Int
     let goal: Int
+    var name: String = ""
 }
 
 struct Achievements: View {
@@ -1864,6 +1895,13 @@ struct Achievements: View {
         for g in [1000, 10000, 50000] {
             list.append(Badge(id: "\(g) XP", icon: "trophy.fill", value: store.xp, goal: g))
         }
+        let fa = ["اولین جوانه", "شکارچی لغت", "گنجینه‌دار", "استاد واژه‌ها", "فاتح ۵۰۰۰", "حافظهٔ تیز", "ذهن پولادین", "نابغهٔ حافظه",
+                  "شعلهٔ روشن", "ارادهٔ آهنین", "صد روز طلایی", "افسانهٔ یک‌ساله", "ستارهٔ درخشان", "قهرمان میدان", "پادشاه آلمانی"]
+        let en = ["First Sprout", "Word Hunter", "Treasure Keeper", "Word Master", "Conqueror of 5000", "Sharp Memory", "Steel Mind", "Memory Genius",
+                  "Bright Flame", "Iron Will", "Golden Hundred", "Year-long Legend", "Shining Star", "Arena Champion", "King of German"]
+        for i in list.indices where i < fa.count {
+            list[i].name = L(fa[i], en[i])
+        }
         return list
     }
     var body: some View {
@@ -1875,7 +1913,8 @@ struct Achievements: View {
                         .frame(width: 52, height: 52)
                         .background(b.value >= b.goal ? Color.orange : Color.gray.opacity(0.4))
                         .clipShape(Circle())
-                    Text(b.id).font(.caption.bold())
+                    Text(b.name).font(.caption.bold())
+                    Text(b.id).font(.caption2).foregroundColor(.secondary)
                     ProgressView(value: Double(min(b.value, b.goal)), total: Double(b.goal))
                     Text("\(min(b.value, b.goal))/\(b.goal)").font(.caption2).foregroundColor(.secondary)
                 }
@@ -1914,7 +1953,7 @@ struct LessonView: View {
 extension View {
     func lesson(_ text: String) -> some View {
         toolbar {
-            NavigationLink(L("شرح کامل", "Full lesson")) { LessonView(title: "شرح کامل", text: text) }
+            NavigationLink(L("شرح کامل", "Full lesson")) { LessonView(title: L("شرح کامل", "Full lesson"), text: text) }
         }
     }
 }
@@ -2232,3 +2271,257 @@ bringen, brachte, gebracht|to bring
 denken, dachte, gedacht|to think
 wissen, wusste, gewusst|to know
 """
+
+// MARK: - درس‌های تازه
+struct MoreTopic: Identifiable {
+    let id: String
+    let fa: String
+    let en: String
+    let icon: String
+    let color: Color
+    let lessonFA: String
+    let lessonEN: String
+    let quiz: String
+}
+
+let moreTopics: [MoreTopic] = [
+MoreTopic(id: "Artikel und Fälle", fa: "حرف تعریف و چهار حالت", en: "Articles and the four cases", icon: "square.grid.2x2.fill", color: .cyan, lessonFA: """
+# حالت چیست؟
+حالت (Kasus) نقش اسم را در جمله نشان می‌دهد و حرف تعریف را تغییر می‌دهد.
+Nominativ: wer? was?|فاعل: چه کسی کار را انجام می‌دهد
+Akkusativ: wen? was?|مفعول مستقیم
+Dativ: wem?|گیرنده: به چه کسی
+Genitiv: wessen?|مالکیت: از چه کسی
+# حرف تعریف معین (مذکر، مؤنث، خنثی، جمع)
+der, die, das, die|Nominativ
+den, die, das, die|Akkusativ
+dem, der, dem, den (+n)|Dativ
+des (+s), der, des (+s), der|Genitiv
+# حرف تعریف نامعین
+ein, eine, ein|Nominativ
+einen, eine, ein|Akkusativ
+einem, einer, einem|Dativ
+eines, einer, eines|Genitiv
+# یک جمله با سه حالت
+Der Vater gibt dem Sohn einen Ball.|پدر به پسر یک توپ می‌دهد.
+""", lessonEN: """
+# What is a case?
+The case shows the role of a noun and changes its article.
+Nominativ: wer? was?|subject: who does it
+Akkusativ: wen? was?|direct object
+Dativ: wem?|receiver: to whom
+Genitiv: wessen?|possession: whose
+# Definite article (masculine, feminine, neuter, plural)
+der, die, das, die|Nominativ
+den, die, das, die|Akkusativ
+dem, der, dem, den (+n)|Dativ
+des (+s), der, des (+s), der|Genitiv
+# Indefinite article
+ein, eine, ein|Nominativ
+einen, eine, ein|Akkusativ
+einem, einer, einem|Dativ
+eines, einer, eines|Genitiv
+# One sentence, three cases
+Der Vater gibt dem Sohn einen Ball.|The father gives the son a ball.
+""", quiz: """
+___ Mann liest.|Der|Den|Dem
+Ich sehe ___ Mann.|den|der|dem
+Ich helfe ___ Frau.|der|die|den
+Er gibt ___ Kind ein Buch.|dem|das|den
+Das ist das Auto ___ Lehrers.|des|dem|den
+Wir kaufen ___ Tisch.|einen|ein|einem
+"""),
+MoreTopic(id: "Modalverben", fa: "فعل‌های مدال", en: "Modal verbs", icon: "slider.horizontal.3", color: .mint, lessonFA: """
+# ساختار
+فعل مدال در جای دوم صرف می‌شود و فعل اصلی به شکل مصدر در آخر جمله می‌آید.
+Ich kann gut schwimmen.|خوب آب‌بازی کرده می‌توانم.
+# معنی‌ها
+können|توانستن
+müssen|مجبور بودن، باید
+dürfen|اجازه داشتن
+sollen|باید (به گفتهٔ کس دیگر)
+wollen|خواستن
+möchten|خواهش مؤدبانه: میل داشتن
+# صرف در حال (ich و er شکل یکسان دارند)
+ich kann, du kannst, er kann|können
+ich muss, du musst, er muss|müssen
+ich darf, du darfst, er darf|dürfen
+ich will, du willst, er will|wollen
+# توجه
+nicht müssen|مجبور نیستی
+nicht dürfen|اجازه نداری
+""", lessonEN: """
+# Structure
+The modal verb is conjugated in second position and the main verb goes to the end as an infinitive.
+Ich kann gut schwimmen.|I can swim well.
+# Meanings
+können|can, to be able to
+müssen|must, to have to
+dürfen|may, to be allowed to
+sollen|should (someone else says so)
+wollen|to want
+möchten|would like (polite)
+# Present tense (ich and er are identical)
+ich kann, du kannst, er kann|können
+ich muss, du musst, er muss|müssen
+ich darf, du darfst, er darf|dürfen
+ich will, du willst, er will|wollen
+# Note
+nicht müssen|do not have to
+nicht dürfen|must not
+""", quiz: """
+Du ___ hier nicht rauchen.|darfst|darf|dürft
+Ich ___ gut kochen.|kann|kannst|können
+Er ___ heute arbeiten.|muss|musst|müssen
+Wir ___ einen Kaffee.|möchten|möchte|möchtet
+___ du mitkommen?|Willst|Will|Wollt
+"""),
+MoreTopic(id: "Konjunktiv II", fa: "آرزو، شرط و خواهش", en: "Wishes, conditions, requests", icon: "sparkles", color: .purple, lessonFA: """
+# کاربرد
+برای خواهش مؤدبانه، آرزو، مشوره و شرط غیرواقعی.
+Könnten Sie mir helfen?|می‌توانید به من کمک کنید؟
+Ich hätte gern ein Wasser.|لطفاً یک آب می‌خواهم.
+An deiner Stelle würde ich lernen.|اگر جای تو می‌بودم، درس می‌خواندم.
+# ساختن
+بیشتر فعل‌ها: würde + مصدر. برای sein، haben و مدال‌ها شکل خودشان استفاده می‌شود.
+wäre, hätte, könnte, müsste, dürfte|
+# شرط غیرواقعی
+Wenn ich Zeit hätte, würde ich kommen.|اگر وقت می‌داشتم، می‌آمدم.
+# گذشته
+Wenn ich das gewusst hätte, wäre ich gekommen.|اگر این را می‌دانستم، می‌آمدم.
+""", lessonEN: """
+# Use
+Polite requests, wishes, advice and unreal conditions.
+Könnten Sie mir helfen?|Could you help me?
+Ich hätte gern ein Wasser.|I would like a water.
+An deiner Stelle würde ich lernen.|In your place I would study.
+# Form
+Most verbs: würde + infinitive. sein, haben and modals use their own forms.
+wäre, hätte, könnte, müsste, dürfte|
+# Unreal condition
+Wenn ich Zeit hätte, würde ich kommen.|If I had time, I would come.
+# Past
+Wenn ich das gewusst hätte, wäre ich gekommen.|If I had known, I would have come.
+""", quiz: """
+Wenn ich reich ___, würde ich reisen.|wäre|bin|war
+Ich ___ gern einen Tee.|hätte|habe|hatte
+___ Sie mir bitte helfen?|Könnten|Konnten|Kann
+Er ___ gern mitkommen.|würde|wird|wurde
+"""),
+MoreTopic(id: "Passiv", fa: "جملهٔ مجهول", en: "Passive voice", icon: "arrow.uturn.backward.circle.fill", color: .brown, lessonFA: """
+# کاربرد
+وقتی خودِ کار مهم است، نه کسی که آن را انجام می‌دهد.
+# ساختار: werden + Partizip II
+Das Haus wird gebaut.|خانه ساخته می‌شود.
+Das Haus wurde gebaut.|خانه ساخته شد.
+Das Haus ist gebaut worden.|خانه ساخته شده است.
+Das Haus muss gebaut werden.|خانه باید ساخته شود.
+# از معلوم به مجهول
+Der Mann liest den Brief.|معلوم
+Der Brief wird von dem Mann gelesen.|مجهول: مفعول Akkusativ فاعل می‌شود
+""", lessonEN: """
+# Use
+When the action matters, not who does it.
+# Form: werden + past participle
+Das Haus wird gebaut.|The house is being built.
+Das Haus wurde gebaut.|The house was built.
+Das Haus ist gebaut worden.|The house has been built.
+Das Haus muss gebaut werden.|The house must be built.
+# Active to passive
+Der Mann liest den Brief.|active
+Der Brief wird von dem Mann gelesen.|passive: the accusative object becomes the subject
+""", quiz: """
+Das Auto ___ repariert.|wird|ist werden|hat
+Der Brief ___ gestern geschrieben.|wurde|würde|hat
+Die Tür muss geschlossen ___.|werden|worden|wird
+Das Essen ist schon gekocht ___.|worden|geworden|werden
+"""),
+MoreTopic(id: "Nebensätze", fa: "جمله‌های فرعی و ربط", en: "Subordinate clauses", icon: "link", color: .indigo, lessonFA: """
+# قاعده
+در جملهٔ فرعی فعل صرف‌شده در آخر می‌آید و پیش از آن کامه است.
+Ich weiß, dass er kommt.|می‌دانم که او می‌آید.
+# wenn و als
+Wenn ich Zeit habe, lese ich.|هر وقت وقت داشته باشم، می‌خوانم.
+Als ich Kind war, lebte ich dort.|وقتی طفل بودم، آنجا زندگی می‌کردم.
+# سبب، تضاد و هدف
+weil|چون
+obwohl|با آنکه
+damit|تا اینکه
+# جملهٔ موصولی
+Der Mann, den ich kenne, ist Arzt.|مردی که می‌شناسم داکتر است.
+Das Kind, dem ich helfe, ist klein.|طفلی که کمکش می‌کنم خرد است.
+""", lessonEN: """
+# Rule
+In a subordinate clause the conjugated verb goes to the end, after a comma.
+Ich weiß, dass er kommt.|I know that he is coming.
+# wenn and als
+Wenn ich Zeit habe, lese ich.|Whenever I have time, I read.
+Als ich Kind war, lebte ich dort.|When I was a child, I lived there.
+# Reason, contrast, purpose
+weil|because
+obwohl|although
+damit|so that
+# Relative clauses
+Der Mann, den ich kenne, ist Arzt.|The man I know is a doctor.
+Das Kind, dem ich helfe, ist klein.|The child I help is small.
+""", quiz: """
+Ich bleibe, weil ich krank ___.|bin|ist|sein
+___ ich klein war, spielte ich viel.|Als|Wenn|Ob
+Er kommt, ___ er müde ist.|obwohl|trotzdem|deshalb
+Die Frau, ___ dort steht, ist Lehrerin.|die|der|den
+Ich frage, ___ er kommt.|ob|oder|denn
+"""),
+MoreTopic(id: "Verben mit Präpositionen", fa: "فعل‌ها با حرف اضافه", en: "Verbs with prepositions", icon: "link.badge.plus", color: .teal, lessonFA: """
+# قاعده
+بسیاری از فعل‌ها حرف اضافهٔ ثابت دارند. فعل و حرف اضافه و حالت را یکجا حفظ کنید.
+# با Akkusativ
+warten auf|منتظر بودن
+denken an|فکر کردن به
+sich freuen auf|بی‌صبرانه منتظر بودن
+sich interessieren für|علاقه داشتن به
+bitten um|خواهش کردن
+# با Dativ
+sprechen mit|گپ زدن با
+fragen nach|پرسیدن دربارهٔ
+teilnehmen an|اشتراک کردن در
+träumen von|خواب دیدن دربارهٔ
+# پرسش و ضمیر
+Worauf wartest du?|منتظر چه هستی؟
+Ich warte darauf.|منتظر آن هستم.
+Auf wen wartest du?|منتظر کی هستی؟
+""", lessonEN: """
+# Rule
+Many verbs take a fixed preposition. Learn verb, preposition and case together.
+# With accusative
+warten auf|to wait for
+denken an|to think of
+sich freuen auf|to look forward to
+sich interessieren für|to be interested in
+bitten um|to ask for
+# With dative
+sprechen mit|to talk with
+fragen nach|to ask about
+teilnehmen an|to take part in
+träumen von|to dream of
+# Questions and pronouns
+Worauf wartest du?|What are you waiting for?
+Ich warte darauf.|I am waiting for it.
+Auf wen wartest du?|Who are you waiting for?
+""", quiz: """
+Ich warte ___ den Bus.|auf|an|für
+Er denkt ___ seine Familie.|an|auf|über
+Sie spricht ___ dem Lehrer.|mit|zu|an
+Wir interessieren uns ___ Kunst.|für|um|in
+Ich träume ___ einer Reise.|von|über|an
+""")
+]
+
+struct MoreLesson: View {
+    let topic: MoreTopic
+    var body: some View {
+        LessonView(title: isEnglish ? topic.en : topic.fa, text: isEnglish ? topic.lessonEN : topic.lessonFA)
+            .toolbar {
+                NavigationLink(L("آزمون", "Quiz")) { PrepQuiz(source: topic.quiz) }
+            }
+    }
+}
