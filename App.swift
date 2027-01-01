@@ -31,6 +31,10 @@ struct Word: Codable, Identifiable, Hashable {
     let lv: Int
     let pos: String
     let kasus: String?
+    let en: String?
+    let exen: String?
+    var meaning: String { isEnglish ? (en ?? fa) : fa }
+    var exMeaning: String { isEnglish ? (exen ?? exfa) : exfa }
     var title: String { verb?.inf ?? de }
     var id: Int { n }
     var color: Color {
@@ -159,24 +163,26 @@ struct WortApp: App {
     @StateObject private var store = Store()
     @AppStorage("theme") private var theme = 0
     @AppStorage("seen") private var seen = false
+    @AppStorage("lang") private var lang = ""
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             TabView {
-                HomeView().tabItem { Label("خانه", systemImage: "house.fill") }
-                SearchView().tabItem { Label("جستجو", systemImage: "magnifyingglass") }
-                GrammarView().tabItem { Label("گرامر", systemImage: "graduationcap.fill") }
-                PracticeView().tabItem { Label("تمرین", systemImage: "bolt.fill") }
-                ProfileView().tabItem { Label("پروفایل", systemImage: "person.fill") }
+                HomeView().tabItem { Label(L("خانه", "Home"), systemImage: "house.fill") }
+                SearchView().tabItem { Label(L("جستجو", "Search"), systemImage: "magnifyingglass") }
+                GrammarView().tabItem { Label(L("گرامر", "Grammar"), systemImage: "graduationcap.fill") }
+                PracticeView().tabItem { Label(L("تمرین", "Practice"), systemImage: "bolt.fill") }
+                ProfileView().tabItem { Label(L("پروفایل", "Profile"), systemImage: "person.fill") }
             }
+            .id(lang)
             .environmentObject(store)
-            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.layoutDirection, lang == "en" ? .leftToRight : .rightToLeft)
             .tint(brand)
             .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
             .onChange(of: phase) { _ in store.refreshDay() }
-            .fullScreenCover(isPresented: Binding(get: { !seen }, set: { seen = !$0 })) {
-                Onboarding(seen: $seen).environment(\.layoutDirection, .rightToLeft)
+            .fullScreenCover(isPresented: Binding(get: { !seen || lang.isEmpty }, set: { seen = !$0 })) {
+                Onboarding(seen: $seen).environment(\.layoutDirection, lang == "en" ? .leftToRight : .rightToLeft)
             }
         }
     }
@@ -261,9 +267,9 @@ struct HomeView: View {
             }
             .frame(width: 86, height: 86)
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(done) از \(total) لغت \(levels[level])").font(.title3.bold())
-                Label("\(store.streak) روز پیاپی", systemImage: "flame.fill")
-                Label("امروز \(store.today) تمرین", systemImage: "checkmark.seal.fill")
+                Text(L("\(done) از \(total) لغت \(levels[level])", "\(done) of \(total) \(levels[level]) words")).font(.title3.bold())
+                Label(L("\(store.streak) روز پیاپی", "\(store.streak)-day streak"), systemImage: "flame.fill")
+                Label(L("امروز \(store.today) تمرین", "\(store.today) answers today"), systemImage: "checkmark.seal.fill")
             }
             Spacer()
         }
@@ -284,9 +290,9 @@ struct HomeView: View {
                 HStack(spacing: 14) {
                     IconBadge(name: "sun.max.fill", color: .orange)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("لغت امروز").font(.caption).foregroundColor(.secondary)
+                        Text(L("لغت امروز", "Word of the day")).font(.caption).foregroundColor(.secondary)
                         German(text: w.title).font(.headline).foregroundColor(w.color)
-                        Text(w.fa).foregroundColor(.primary)
+                        Text(w.meaning).foregroundColor(.primary)
                     }
                     Spacer()
                 }
@@ -304,13 +310,13 @@ struct HomeView: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 IconBadge(name: icon(group), color: color)
-                Text(group)
+                Text(trName(group))
                     .font(.subheadline.bold())
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
                 ProgressView(value: Double(done), total: Double(max(list.count, 1))).tint(color)
-                Text("\(done) از \(list.count)").font(.caption).foregroundColor(.secondary)
+                Text(L("\(done) از \(list.count)", "\(done) of \(list.count)")).font(.caption).foregroundColor(.secondary)
             }
             .padding(14)
             .background(color.opacity(0.14))
@@ -329,22 +335,22 @@ struct GroupView: View {
         let ids = cats.indices.filter { cats[$0].group == group && cats[$0].lv == level }
         return List {
             NavigationLink {
-                WordList(title: group, words: words(inGroup: group, level: level))
+                WordList(title: trName(group), words: words(inGroup: group, level: level))
             } label: {
-                Label("همه لغات این بخش", systemImage: "square.stack.3d.up.fill")
+                Label(L("همه لغات این بخش", "All words in this section"), systemImage: "square.stack.3d.up.fill")
             }
             ForEach(ids, id: \.self) { i in
                 NavigationLink {
-                    WordList(title: cats[i].fa, words: Book.shared.words.filter { $0.c == i })
+                    WordList(title: (isEnglish ? cats[i].de : cats[i].fa), words: Book.shared.words.filter { $0.c == i })
                 } label: {
                     VStack(alignment: .leading) {
-                        Text(cats[i].fa)
+                        Text(isEnglish ? cats[i].de : cats[i].fa)
                         Text(cats[i].de).font(.caption).foregroundColor(.secondary)
                     }
                 }
             }
         }
-        .navigationTitle(group)
+        .navigationTitle(trName(group))
     }
 }
 
@@ -353,10 +359,10 @@ enum Mode: String, Identifiable, CaseIterable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .cards: return "فلش‌کارت"
-        case .quiz: return "کوییز معنی"
-        case .listen: return "شنیدن و انتخاب"
-        case .article: return "der، die یا das؟"
+        case .cards: return L("فلش‌کارت", "Flashcards")
+        case .quiz: return L("کوییز معنی", "Meaning quiz")
+        case .listen: return L("شنیدن و انتخاب", "Listen and choose")
+        case .article: return L("der، die یا das؟", "der, die or das?")
         }
     }
     var icon: String {
@@ -434,19 +440,25 @@ struct PracticeView: View {
                 VStack(spacing: 14) {
                     LevelPicker(level: $level)
                     Button { session = makeSession(.cards, store.dueWords) } label: {
-                        row("arrow.clockwise", brand, "مرور امروز", "\(store.dueWords.count) لغت آماده مرور")
+                        row("arrow.clockwise", brand, L("مرور امروز", "Today’s review"), L("\(store.dueWords.count) لغت آماده مرور", "\(store.dueWords.count) words due"))
                     }
                     .disabled(store.dueWords.isEmpty)
                     ForEach(Mode.allCases) { m in
                         Button { session = makeSession(m, pool(level)) } label: {
-                            row(m.icon, m.color, m.title, "۲۰ سوال تصادفی")
+                            row(m.icon, m.color, m.title, L("۲۰ سوال تصادفی", "20 random questions"))
                         }
                     }
+                    Text(L("بخش‌های ویژه", "Special sections")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    NavigationLink { SayList(title: L("اصطلاحات روزمره", "Everyday phrases"), intro: "", text: idiomText, color: .orange) } label: {
+                        row("bubble.left.and.bubble.right.fill", .orange, L("اصطلاحات روزمره", "Everyday phrases"), "Redewendungen")
+                    }
+                    NavigationLink { ClockGame() } label: { row("clock.fill", .indigo, L("بازی ساعت", "Clock game"), "Die Uhr") }
+                    NavigationLink { CountryView() } label: { row("globe", .green, L("کشورها و پایتخت‌ها", "Countries and capitals"), "Länder und Hauptstädte") }
                 }
                 .padding()
             }
             .background(canvas.ignoresSafeArea())
-            .navigationTitle("تمرین")
+            .navigationTitle(L("تمرین", "Practice"))
             .sheet(item: $session) { SessionView(session: $0) }
         }
     }
@@ -538,14 +550,14 @@ struct CardsView: View {
                     .rotationEffect(.degrees(Double(drag) / 25))
                     .gesture(swipe)
                 HStack(spacing: 12) {
-                    button("هنوز نه", "xmark", .orange) { next(false) }
-                    button("یاد دارم", "checkmark", brand) { next(true) }
+                    button(L("هنوز نه", "Not yet"), "xmark", .orange) { next(false) }
+                    button(L("یاد دارم", "I know it"), "checkmark", brand) { next(true) }
                 }
             } else {
                 Spacer()
                 Image(systemName: "star.circle.fill").font(.system(size: 80)).foregroundColor(.yellow)
-                Text("تمام شد!").font(.largeTitle.bold())
-                Button("بستن") { dismiss() }.buttonStyle(.borderedProminent)
+                Text(L("تمام شد!", "Finished!")).font(.largeTitle.bold())
+                Button(L("بستن", "Close")) { dismiss() }.buttonStyle(.borderedProminent)
                 Spacer()
             }
         }
@@ -574,15 +586,15 @@ struct CardsView: View {
         VStack(spacing: 18) {
             Text(w.title).font(.largeTitle.bold()).foregroundColor(w.color)
             if flipped {
-                Text(w.fa).font(.title)
+                Text(w.meaning).font(.title)
                 if let v = w.verb {
                     Text(v.short).font(.subheadline).foregroundColor(brand)
                 }
                 Divider()
                 Text(w.ex).font(.title3)
-                Text(w.exfa).foregroundColor(.secondary)
+                Text(w.exMeaning).foregroundColor(.secondary)
             } else {
-                Text("برای دیدن معنی بزنید").foregroundColor(.secondary)
+                Text(L("برای دیدن معنی بزنید", "Tap to see the meaning")).foregroundColor(.secondary)
             }
             Button { store.say(w.title) } label: {
                 Image(systemName: "speaker.wave.2.fill").font(.title)
@@ -627,15 +639,15 @@ struct QuizView: View {
                 ForEach(options, id: \.self) { option in
                     choice(option, deck[i])
                 }
-                Button(i + 1 == deck.count ? "دیدن نتیجه" : "بعدی") { advance() }
+                Button(i + 1 == deck.count ? L("دیدن نتیجه", "See result") : L("بعدی", "Next")) { advance() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .disabled(picked == nil)
             } else {
                 Spacer()
                 Image(systemName: "trophy.fill").font(.system(size: 80)).foregroundColor(.yellow)
-                Text("\(score) از \(deck.count) درست").font(.largeTitle.bold())
-                Button("بستن") { dismiss() }.buttonStyle(.borderedProminent)
+                Text(L("\(score) از \(deck.count) درست", "\(score) of \(deck.count) correct")).font(.largeTitle.bold())
+                Button(L("بستن", "Close")) { dismiss() }.buttonStyle(.borderedProminent)
                 Spacer()
             }
         }
@@ -645,7 +657,7 @@ struct QuizView: View {
 
     func correct(_ w: Word) -> String {
         if mode == .article { return String(w.de.prefix(3)) }
-        return w.fa
+        return w.meaning
     }
 
     func prepare() {
@@ -656,7 +668,7 @@ struct QuizView: View {
             options = ["der", "die", "das"]
         } else {
             let right = correct(w)
-            let others = Set(Book.shared.words.filter { $0.lv == w.lv && $0.pos == w.pos }.map { $0.fa }).subtracting([right])
+            let others = Set(Book.shared.words.filter { $0.lv == w.lv && $0.pos == w.pos }.map { $0.meaning }).subtracting([right])
             options = (Array(others.shuffled().prefix(3)) + [right]).shuffled()
         }
         if mode == .listen { store.say(w.title) }
@@ -675,11 +687,11 @@ struct QuizView: View {
     func question(_ w: Word) -> some View {
         VStack(spacing: 14) {
             if mode == .listen && picked == nil {
-                Text("بشنوید و معنی درست را انتخاب کنید").foregroundColor(.secondary)
+                Text(L("بشنوید و معنی درست را انتخاب کنید", "Listen and pick the meaning")).foregroundColor(.secondary)
             } else {
                 German(text: noun(w)).font(.title.bold())
             }
-            if mode == .article { Text(w.fa).foregroundColor(.secondary) }
+            if mode == .article { Text(w.meaning).foregroundColor(.secondary) }
             if mode != .article || picked != nil {
                 Button { store.say(w.title) } label: {
                     Image(systemName: "speaker.wave.2.circle.fill").font(.system(size: 44))
@@ -715,6 +727,7 @@ struct ProfileView: View {
     @EnvironmentObject var store: Store
     @AppStorage("theme") private var theme = 0
     @AppStorage("slow") private var slow = false
+    @AppStorage("lang") private var lang = "fa"
     @State private var confirm = false
 
     var body: some View {
@@ -724,13 +737,13 @@ struct ProfileView: View {
         return NavigationStack {
             List {
                 Section { StudentCard() }
-                Section("دستاوردها") { Achievements() }
-                Section("آمار") {
-                    stat("یاد گرفته", "checkmark.circle.fill", store.known.count)
-                    stat("روز پیاپی", "flame.fill", store.streak)
-                    stat("تمرین امروز", "calendar", store.today)
+                Section(L("دستاوردها", "Achievements")) { Achievements() }
+                Section(L("آمار", "Statistics")) {
+                    stat(L("یاد گرفته", "Learned"), "checkmark.circle.fill", store.known.count)
+                    stat(L("روز پیاپی", "Day streak"), "flame.fill", store.streak)
+                    stat(L("تمرین امروز", "Practised today"), "calendar", store.today)
                 }
-                Section("پیشرفت در سطح‌ها") {
+                Section(L("پیشرفت در سطح‌ها", "Progress by level")) {
                     ForEach(0..<5, id: \.self) { i in
                         let list = pool(i)
                         let done = list.filter { store.known.contains($0.n) }.count
@@ -740,33 +753,37 @@ struct ProfileView: View {
                         .tint(levelColors[i])
                     }
                 }
-                Section("لیست‌های من") {
+                Section(L("لیست‌های من", "My lists")) {
                     NavigationLink {
-                        WordList(title: "نشانی‌شده‌ها", words: starred)
-                    } label: { stat("نشانی‌شده‌ها", "star.fill", starred.count) }
+                        WordList(title: L("نشانی‌شده‌ها", "Starred"), words: starred)
+                    } label: { stat(L("نشانی‌شده‌ها", "Starred"), "star.fill", starred.count) }
                     NavigationLink {
-                        WordList(title: "لغات دشوار", words: weak)
-                    } label: { stat("لغات دشوار", "exclamationmark.triangle.fill", weak.count) }
+                        WordList(title: L("لغات دشوار", "Difficult words"), words: weak)
+                    } label: { stat(L("لغات دشوار", "Difficult words"), "exclamationmark.triangle.fill", weak.count) }
                 }
-                Section("تنظیمات") {
-                    Picker("ظاهر", selection: $theme) {
-                        Text("خودکار").tag(0)
-                        Text("روشن").tag(1)
-                        Text("تاریک").tag(2)
+                Section(L("تنظیمات", "Settings")) {
+                    Picker(L("ظاهر", "Appearance"), selection: $theme) {
+                        Text(L("خودکار", "Auto")).tag(0)
+                        Text(L("روشن", "Light")).tag(1)
+                        Text(L("تاریک", "Dark")).tag(2)
                     }
-                    Toggle("تلفظ آهسته", isOn: $slow)
-                    Button("پاک کردن پیشرفت", role: .destructive) { confirm = true }
+                    Picker("زبان / Language", selection: $lang) {
+                        Text("دری").tag("fa")
+                        Text("English").tag("en")
+                    }
+                    Toggle(L("تلفظ آهسته", "Slow pronunciation"), isOn: $slow)
+                    Button(L("پاک کردن پیشرفت", "Reset progress"), role: .destructive) { confirm = true }
                 }
-                Section("درباره") {
+                Section(L("درباره", "About")) {
                     author
-                    contact("تماس تلفنی", "+93 76 761 5028", "phone.fill", "tel:+93767615028")
-                    contact("واتساپ", "+93 76 761 5028", "message.fill", "https://wa.me/93767615028")
-                    contact("ایمیل", "rezawafa91@gmail.com", "envelope.fill", "mailto:rezawafa91@gmail.com")
+                    contact(L("تماس تلفنی", "Phone"), "+93 76 761 5028", "phone.fill", "tel:+93767615028")
+                    contact(L("واتساپ", "WhatsApp"), "+93 76 761 5028", "message.fill", "https://wa.me/93767615028")
+                    contact(L("ایمیل", "Email"), "rezawafa91@gmail.com", "envelope.fill", "mailto:rezawafa91@gmail.com")
                 }
             }
-            .navigationTitle("پروفایل دانش‌آموز")
-            .confirmationDialog("همه پیشرفت پاک شود؟", isPresented: $confirm, titleVisibility: .visible) {
-                Button("پاک کن", role: .destructive) { store.reset() }
+            .navigationTitle(L("پروفایل دانش‌آموز", "Student profile"))
+            .confirmationDialog(L("همه پیشرفت پاک شود؟", "Reset all progress?"), isPresented: $confirm, titleVisibility: .visible) {
+                Button(L("پاک کن", "Reset"), role: .destructive) { store.reset() }
             }
         }
     }
@@ -782,8 +799,8 @@ struct ProfileView: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(brand, lineWidth: 4))
             }
-            Text("رضا وفا").font(.title2.bold())
-            Text("مؤلف واژه‌نامه آلمانی – دری").foregroundColor(.secondary)
+            Text(L("رضا وفا", "Reza Wafa")).font(.title2.bold())
+            Text(L("مؤلف واژه‌نامه آلمانی – دری", "Author of the German–Dari dictionary")).foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -818,9 +835,9 @@ struct Tags: View {
     var body: some View {
         HStack(spacing: 6) {
             tag(levels[word.lv], levelColors[word.lv])
-            tag(word.pos, .gray)
+            tag(trName(word.pos), .gray)
             if let k = word.verb?.kasus ?? word.kasus, !k.isEmpty {
-                tag(short(k), .teal)
+                tag(trName(short(k)), .teal)
             }
         }
     }
@@ -845,8 +862,8 @@ struct LevelPicker: View {
     @Binding var level: Int
     var all = false
     var body: some View {
-        Picker("سطح", selection: $level) {
-            if all { Text("همه").tag(-1) }
+        Picker(L("سطح", "Level"), selection: $level) {
+            if all { Text(L("همه", "All")).tag(-1) }
             ForEach(0..<5, id: \.self) { Text(levels[$0]).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -875,7 +892,7 @@ struct WordRow: View {
                     if let v = word.verb {
                         German(text: v.short).font(.caption).foregroundColor(brand)
                     }
-                    Text(word.fa).foregroundColor(.secondary)
+                    Text(word.meaning).foregroundColor(.secondary)
                     Tags(word: word)
                 }
                 Spacer()
@@ -905,33 +922,33 @@ struct DetailView: View {
             Section {
                 German(text: word.title).font(.largeTitle.bold()).foregroundColor(word.color)
                 Tags(word: word)
-                Text(word.fa).font(.title2)
+                Text(word.meaning).font(.title2)
                 Button { store.say(word.title) } label: {
-                    Label("تلفظ لغت", systemImage: "speaker.wave.2.fill")
+                    Label(L("تلفظ لغت", "Pronounce word"), systemImage: "speaker.wave.2.fill")
                 }
             }
             if let v = word.verb {
                 VerbSections(verb: v)
             }
-            Section("مثال") {
+            Section(L("مثال", "Example")) {
                 German(text: word.ex).font(.title3)
-                Text(word.exfa)
+                Text(word.exMeaning)
                 Button { store.say(word.ex) } label: {
-                    Label("تلفظ جمله", systemImage: "speaker.wave.2")
+                    Label(L("تلفظ جمله", "Pronounce sentence"), systemImage: "speaker.wave.2")
                 }
             }
             if let komp = word.komp, let sup = word.sup {
-                Section("درجه‌های صفت") {
+                Section(L("درجه‌های صفت", "Comparison")) {
                     degree("Positiv", word.de)
                     degree("Komparativ", komp)
                     degree("Superlativ", sup)
                 }
             }
             if !word.syn.isEmpty {
-                Section("مترادف") { German(text: word.syn) }
+                Section(L("مترادف", "Synonyms")) { German(text: word.syn) }
             }
             if !word.ant.isEmpty {
-                Section("متضاد") { German(text: word.ant) }
+                Section(L("متضاد", "Antonyms")) { German(text: word.ant) }
             }
         }
         .scrollContentBackground(.hidden)
@@ -963,7 +980,7 @@ struct SearchView: View {
         var list = pool(level)
         if pos != "همه" { list = list.filter { $0.pos == pos } }
         if q.isEmpty { return list }
-        return list.filter { fold($0.de).contains(q) || fold($0.fa).contains(q) }
+        return list.filter { fold($0.de).contains(q) || fold($0.meaning).contains(q) }
     }
 
     var body: some View {
@@ -971,16 +988,16 @@ struct SearchView: View {
             List {
                 Section {
                     LevelPicker(level: $level, all: true)
-                    Picker("نوع کلمه", selection: $pos) {
-                        ForEach(kinds, id: \.self) { Text($0).tag($0) }
+                    Picker(L("نوع کلمه", "Word type"), selection: $pos) {
+                        ForEach(kinds, id: \.self) { Text(trName($0)).tag($0) }
                     }
                 }
-                Section("\(results.count) لغت") {
+                Section(L("\(results.count) لغت", "\(results.count) words")) {
                     ForEach(results) { WordRow(word: $0) }
                 }
             }
-            .navigationTitle("جستجو")
-            .searchable(text: $query, prompt: "آلمانی یا دری")
+            .navigationTitle(L("جستجو", "Search"))
+            .searchable(text: $query, prompt: L("آلمانی یا دری", "German or meaning"))
             .autocorrectionDisabled()
         }
     }
@@ -989,11 +1006,25 @@ struct SearchView: View {
 struct Onboarding: View {
     @Binding var seen: Bool
     @State private var page = 0
-    let pages = [("hand.wave.fill", "خوش آمدید", "واژه‌نامه آلمانی – دری از A1 تا C1، ساخته رضا وفا."),
-                 ("square.grid.2x2.fill", "۵۰۰۰ لغت", "دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها."),
-                 ("bolt.fill", "تمرین هوشمند", "فلش‌کارت، کوییز، تمرین شنیداری و مرور فاصله‌دار."),
-                 ("graduationcap.fill", "گرامر و پروفایل", "گرامر را گام به گام بیاموزید، امتیاز بگیرید و پیشرفت خود را ببینید.")]
+    @AppStorage("lang") private var lang = ""
+    let pages = [("hand.wave.fill", L("خوش آمدید", "Welcome"), L("واژه‌نامه آلمانی – دری از A1 تا C1، ساخته رضا وفا.", "Welcome to your German dictionary, A1 to C1, by Reza Wafa.")),
+                 ("square.grid.2x2.fill", L("۵۰۰۰ لغت", "5000 words"), L("دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها.", "Categories, search, meanings, examples, pronunciation and verb forms.")),
+                 ("bolt.fill", L("تمرین هوشمند", "Smart practice"), L("فلش‌کارت، کوییز، تمرین شنیداری و مرور فاصله‌دار.", "Flashcards, quizzes, listening practice and spaced review.")),
+                 ("graduationcap.fill", L("گرامر و پروفایل", "Grammar and profile"), L("گرامر را گام به گام بیاموزید، امتیاز بگیرید و پیشرفت خود را ببینید.", "Learn grammar step by step, earn XP and track your progress."))]
     var body: some View {
+        if lang.isEmpty {
+            VStack(spacing: 20) {
+                Image(systemName: "globe").font(.system(size: 80)).foregroundColor(brand)
+                Text("زبان خود را انتخاب کنید\nChoose your language").font(.title2.bold()).multilineTextAlignment(.center)
+                Button { lang = "fa" } label: { Text("دری").frame(maxWidth: .infinity) }
+                Button { lang = "en" } label: { Text("English").frame(maxWidth: .infinity) }
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).padding(32)
+        } else {
+            intro
+        }
+    }
+    var intro: some View {
         VStack {
             TabView(selection: $page) {
                 ForEach(0..<4, id: \.self) { i in
@@ -1009,29 +1040,29 @@ struct Onboarding: View {
             .tabViewStyle(.page(indexDisplayMode: .always))
             .indexViewStyle(.page(backgroundDisplayMode: .always))
             Button { if page < 3 { withAnimation { page += 1 } } else { seen = true } } label: {
-                Text(page < 3 ? "بعدی" : "شروع").font(.headline).frame(maxWidth: .infinity)
+                Text(page < 3 ? L("بعدی", "Next") : L("شروع", "Start")).font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).controlSize(.large).padding()
         }
     }
 }
 
-let ranks = [(0, "🌱", "Anfänger"), (100, "📖", "Lernender"), (500, "💪", "Fortgeschritten"), (1500, "🏆", "Experte"), (4000, "🌟", "Meister")]
+let ranks = [(0, "🌱", "Anfänger"), (500, "📖", "Lernender"), (2500, "✏️", "Kenner"), (7500, "💪", "Fortgeschritten"), (17500, "🏆", "Experte"), (32500, "🌟", "Meister"), (50000, "👑", "Großmeister")]
 
 struct StudentCard: View {
     @EnvironmentObject var store: Store
     @AppStorage("name") private var name = ""
     var body: some View {
         let r = ranks.lastIndex { store.xp >= $0.0 } ?? 0
-        let next = r < 4 ? ranks[r + 1].0 : max(store.xp, 1)
+        let next = r < ranks.count - 1 ? ranks[r + 1].0 : max(store.xp, 1)
         return VStack(spacing: 12) {
             Text(ranks[r].1).font(.system(size: 60)).frame(width: 110, height: 110)
                 .background(brand.opacity(0.1)).clipShape(Circle())
-            TextField("نام خود را بنویسید", text: $name).font(.title2.bold()).multilineTextAlignment(.center)
+            TextField(L("نام خود را بنویسید", "Enter your name"), text: $name).font(.title2.bold()).multilineTextAlignment(.center)
             Text("\(ranks[r].2) · \(store.xp) XP").foregroundColor(brand)
             ProgressView(value: Double(min(store.xp, next)), total: Double(next))
             HStack {
-                ForEach(0..<5, id: \.self) { i in
+                ForEach(0..<ranks.count, id: \.self) { i in
                     Text(ranks[i].1).font(.title2).opacity(i <= r ? 1 : 0.3).frame(maxWidth: .infinity)
                 }
             }
@@ -1072,9 +1103,9 @@ struct SayList: View {
     var body: some View {
         List {
             if !intro.isEmpty {
-                Section("توضیح") { Text(intro).lineSpacing(6) }
+                Section(L("توضیح", "Explanation")) { Text(intro).lineSpacing(6) }
             }
-            Section("مثال‌ها") {
+            Section(L("مثال‌ها", "Examples")) {
                 ForEach(pairs(text), id: \.self) { p in SayRow(de: p[0], fa: p[1], color: color) }
             }
         }
@@ -1082,7 +1113,8 @@ struct SayList: View {
     }
 }
 
-let akkText = """
+var akkText: String { isEnglish ? akkTextEN : akkTextFA }
+let akkTextFA = """
 durch – Wir gehen durch den Park.|از میان پارک می‌رویم.
 für – Das Geschenk ist für meinen Vater.|تحفه برای پدرم است.
 gegen – Er ist gegen den Plan.|او مخالف پلان است.
@@ -1092,7 +1124,18 @@ bis – Ich bleibe bis nächsten Montag.|تا دوشنبه آینده می‌م�
 entlang – Wir gehen den Fluss entlang.|در امتداد دریا می‌رویم.
 für – Ich kaufe Obst für die Kinder.|برای اطفال میوه می‌خرم.
 """
-let datText = """
+let akkTextEN = """
+durch – Wir gehen durch den Park.|We walk through the park.
+für – Das Geschenk ist für meinen Vater.|The present is for my father.
+gegen – Er ist gegen den Plan.|He is against the plan.
+ohne – Ich trinke Tee ohne Zucker.|I drink tea without sugar.
+um – Wir sitzen um den Tisch.|We sit around the table.
+bis – Ich bleibe bis nächsten Montag.|I am staying until next Monday.
+entlang – Wir gehen den Fluss entlang.|We walk along the river.
+für – Ich kaufe Obst für die Kinder.|I buy fruit for the children.
+"""
+var datText: String { isEnglish ? datTextEN : datTextFA }
+let datTextFA = """
 aus – Er kommt aus der Schule.|او از مکتب می‌آید.
 bei – Ich wohne bei meinen Eltern.|نزد والدینم زندگی می‌کنم.
 mit – Ich fahre mit dem Bus.|با بس می‌روم.
@@ -1102,7 +1145,18 @@ von – Das ist ein Brief von meinem Freund.|این نامه از دوستم ا�
 zu – Ich gehe zum Arzt.|نزد داکتر می‌روم.
 gegenüber – Die Bank ist gegenüber dem Bahnhof.|بانک روبروی ستیشن است.
 """
-let wechselText = """
+let datTextEN = """
+aus – Er kommt aus der Schule.|He comes from school.
+bei – Ich wohne bei meinen Eltern.|I live with my parents.
+mit – Ich fahre mit dem Bus.|I go by bus.
+nach – Nach dem Essen lerne ich.|After the meal I study.
+seit – Ich lerne seit einem Jahr Deutsch.|I have been learning German for a year.
+von – Das ist ein Brief von meinem Freund.|That is a letter from my friend.
+zu – Ich gehe zum Arzt.|I am going to the doctor.
+gegenüber – Die Bank ist gegenüber dem Bahnhof.|The bank is opposite the station.
+"""
+var wechselText: String { isEnglish ? wechselTextEN : wechselTextFA }
+let wechselTextFA = """
 in – Ich gehe in die Schule.|به مکتب می‌روم. (Akk)
 in – Ich bin in der Schule.|در مکتب هستم. (Dat)
 auf – Er legt das Buch auf den Tisch.|کتاب را روی میز می‌گذارد. (Akk)
@@ -1114,21 +1168,33 @@ unter – Die Katze schläft unter dem Bett.|پشک زیر تخت خواب اس�
 vor – Er stellt das Auto vor das Haus.|موتر را پیش خانه می‌ماند. (Akk)
 zwischen – Der Stuhl steht zwischen den Fenstern.|چوکی بین کلکین‌ها است. (Dat)
 """
+let wechselTextEN = """
+in – Ich gehe in die Schule.|I go to school. (Akk)
+in – Ich bin in der Schule.|I am at school. (Dat)
+auf – Er legt das Buch auf den Tisch.|He puts the book on the table. (Akk)
+auf – Das Buch liegt auf dem Tisch.|The book is on the table. (Dat)
+an – Ich hänge das Bild an die Wand.|I hang the picture on the wall. (Akk)
+an – Das Bild hängt an der Wand.|The picture hangs on the wall. (Dat)
+unter – Die Katze läuft unter das Bett.|The cat runs under the bed. (Akk)
+unter – Die Katze schläft unter dem Bett.|The cat sleeps under the bed. (Dat)
+vor – Er stellt das Auto vor das Haus.|He parks the car in front of the house. (Akk)
+zwischen – Der Stuhl steht zwischen den Fenstern.|The chair stands between the windows. (Dat)
+"""
 
 struct PrepView: View {
     var body: some View {
         List {
-            Section("آنچه خواهید آموخت") {
-                Text("حرف اضافه حالتِ اسمِ بعد از خود را تعیین می‌کند. بعضی همیشه Akkusativ، بعضی همیشه Dativ می‌خواهند. گروه دوگانه: برای حرکت به سوی جایی (Wohin?) Akkusativ و برای ماندن در جایی (Wo?) Dativ.").lineSpacing(6)
+            Section(L("آنچه خواهید آموخت", "What you will learn")) {
+                Text(L("حرف اضافه حالتِ اسمِ بعد از خود را تعیین می‌کند. بعضی همیشه Akkusativ، بعضی همیشه Dativ می‌خواهند. گروه دوگانه: برای حرکت به سوی جایی (Wohin?) Akkusativ و برای ماندن در جایی (Wo?) Dativ.", "A preposition decides the case of the following noun. Some always take the accusative, some the dative. Two-way prepositions take the accusative for movement (wohin?) and the dative for position (wo?).")).lineSpacing(6)
             }
-            link("حروف اضافه Akkusativ", "durch، für، gegen، ohne، um، bis، entlang (بعد از اسم)", akkText, .orange)
-            link("حروف اضافه Dativ", "aus، bei، mit، nach، seit، von، zu، gegenüber", datText, .purple)
+            link(L("حروف اضافه Akkusativ", "Accusative prepositions"), L("durch، für، gegen، ohne، um، bis، entlang (بعد از اسم)", "durch, für, gegen, ohne, um, bis, entlang (after the noun)"), akkText, .orange)
+            link(L("حروف اضافه Dativ", "Dative prepositions"), "aus، bei، mit، nach، seit، von، zu، gegenüber", datText, .purple)
             link("Wechselpräpositionen", "an، auf، hinter، in، neben، über، unter، vor، zwischen", wechselText, .indigo)
             NavigationLink { PrepQuiz() } label: {
-                Label("آزمون حروف اضافه", systemImage: "questionmark.circle.fill").foregroundColor(.green)
+                Label(L("آزمون حروف اضافه", "Preposition test"), systemImage: "questionmark.circle.fill").foregroundColor(.green)
             }
         }
-        .navigationTitle("حروف اضافه")
+        .navigationTitle(L("حروف اضافه", "Prepositions"))
     }
     func link(_ t: String, _ intro: String, _ text: String, _ c: Color) -> some View {
         NavigationLink { SayList(title: t, intro: intro, text: text, color: c) } label: {
@@ -1172,15 +1238,15 @@ struct PrepQuiz: View {
                     .buttonStyle(.borderedProminent)
                     .tint(picked == nil ? brand : o == items[i][1] ? .green : o == picked ? .red : .gray)
                 }
-                Button("بعدی") { i += 1; load() }.disabled(picked == nil)
+                Button(L("بعدی", "Next")) { i += 1; load() }.disabled(picked == nil)
             } else {
-                Text("\(score) از \(items.count) درست").font(.largeTitle.bold())
-                Button("دوباره") { items.shuffle(); i = 0; score = 0; load() }
+                Text(L("\(score) از \(items.count) درست", "\(score) of \(items.count) correct")).font(.largeTitle.bold())
+                Button(L("دوباره", "Again")) { items.shuffle(); i = 0; score = 0; load() }
             }
             Spacer()
         }
         .padding()
-        .navigationTitle("آزمون")
+        .navigationTitle(L("آزمون", "Test"))
         .onAppear { load() }
     }
     func load() {
@@ -1194,20 +1260,20 @@ struct PronounView: View {
     var body: some View {
         List {
             Picker("", selection: $tab) {
-                Text("جدول‌ها").tag(0)
-                Text("جملات").tag(1)
+                Text(L("جدول‌ها", "Tables")).tag(0)
+                Text(L("جملات", "Sentences")).tag(1)
             }
             .pickerStyle(.segmented)
             if tab == 0 {
-                table("Nominativ (فاعل: کی؟)", "ich|من\ndu|تو (غیررسمی)\ner|او (مرد)\nsie|او (زن)\nes|آن\nwir|ما\nihr|شما (جمع)\nsie|آن‌ها\nSie|شما (رسمی)", .teal)
-                table("Akkusativ (مفعول مستقیم: کی را؟)", "mich|من را\ndich|تو را\nihn|او را (مرد)\nsie|او را (زن)\nes|آن را\nuns|ما را\neuch|شما را\nsie|آن‌ها را\nSie|شما را", .orange)
-                table("Dativ (به کی؟)", "mir|به من\ndir|به تو\nihm|به او (مرد)\nihr|به او (زن)\nihm|به آن\nuns|به ما\neuch|به شما\nihnen|به آن‌ها\nIhnen|به شما", .purple)
-                table("ملکیت", "mein|از من\ndein|از تو\nsein|از او (مرد)\nihr|از او (زن)\nunser|از ما\neuer|از شما\nihr|از آن‌ها", .blue)
+                table(L("Nominativ (فاعل: کی؟)", "Nominativ (subject: who?)"), L("ich|من\ndu|تو (غیررسمی)\ner|او (مرد)\nsie|او (زن)\nes|آن\nwir|ما\nihr|شما (جمع)\nsie|آن‌ها\nSie|شما (رسمی)", "ich|I\ndu|you (informal)\ner|he\nsie|she\nes|it\nwir|we\nihr|you (plural)\nsie|they\nSie|you (formal)"), .teal)
+                table(L("Akkusativ (مفعول مستقیم: کی را؟)", "Akkusativ (direct object: whom?)"), L("mich|من را\ndich|تو را\nihn|او را (مرد)\nsie|او را (زن)\nes|آن را\nuns|ما را\neuch|شما را\nsie|آن‌ها را\nSie|شما را", "mich|me\ndich|you\nihn|him\nsie|her\nes|it\nuns|us\neuch|you (plural)\nsie|them\nSie|you (formal)"), .orange)
+                table(L("Dativ (به کی؟)", "Dativ (to whom?)"), L("mir|به من\ndir|به تو\nihm|به او (مرد)\nihr|به او (زن)\nihm|به آن\nuns|به ما\neuch|به شما\nihnen|به آن‌ها\nIhnen|به شما", "mir|to me\ndir|to you\nihm|to him\nihr|to her\nihm|to it\nuns|to us\neuch|to you (plural)\nihnen|to them\nIhnen|to you (formal)"), .purple)
+                table(L("ملکیت", "Possessives"), L("mein|از من\ndein|از تو\nsein|از او (مرد)\nihr|از او (زن)\nunser|از ما\neuer|از شما\nihr|از آن‌ها", "mein|my\ndein|your\nsein|his\nihr|her\nunser|our\neuer|your (plural)\nihr|their"), .blue)
             } else {
-                table("مثال‌ها", "Ich sehe dich.|من تو را می‌بینم.\nEr hilft mir.|او به من کمک می‌کند.\nWir besuchen ihn.|ما به دیدن او می‌رویم.\nSie gibt ihm das Buch.|او کتاب را به او می‌دهد.\nKönnen Sie uns helfen?|می‌توانید به ما کمک کنید؟\nDas gehört ihnen.|این از آن‌ها است.", .teal)
+                table(L("مثال‌ها", "Examples"), L("Ich sehe dich.|من تو را می‌بینم.\nEr hilft mir.|او به من کمک می‌کند.\nWir besuchen ihn.|ما به دیدن او می‌رویم.\nSie gibt ihm das Buch.|او کتاب را به او می‌دهد.\nKönnen Sie uns helfen?|می‌توانید به ما کمک کنید؟\nDas gehört ihnen.|این از آن‌ها است.", "Ich sehe dich.|I see you.\nEr hilft mir.|He helps me.\nWir besuchen ihn.|We visit him.\nSie gibt ihm das Buch.|She gives him the book.\nKönnen Sie uns helfen?|Can you help us?"), .teal)
             }
         }
-        .navigationTitle("ضمایر")
+        .navigationTitle(L("ضمایر", "Pronouns"))
     }
     func table(_ title: String, _ text: String, _ color: Color) -> some View {
         Section(title) {
@@ -1221,32 +1287,32 @@ struct AdjView: View {
     let names = ["Nominativ", "Akkusativ", "Dativ", "Genitiv"]
     let tables = [["e er er", "e e e", "e es es", "en en e"], ["en en en", "e e e", "e es es", "en en e"],
                   ["en en em", "en en er", "en en em", "en en en"], ["en en en", "en en er", "en en en", "en en er"]]
-    let genders = ["مذکر", "مؤنث", "خنثی", "جمع"]
-    let tips = ["فاعل جمله: Der gute Mann kommt.", "مفعول مستقیم؛ فقط مذکر تغییر می‌کند: Ich sehe den guten Mann.",
-                "تقریباً همیشه -en با حرف تعریف: mit dem guten Mann", "ملکیت: das Auto des guten Mannes"]
+    let genders = [L("مذکر", "Masculine"), L("مؤنث", "Feminine"), L("خنثی", "Neuter"), L("جمع", "Plural")]
+    let tips = [L("فاعل جمله: Der gute Mann kommt.", "Subject: Der gute Mann kommt."), L("مفعول مستقیم؛ فقط مذکر تغییر می‌کند: Ich sehe den guten Mann.", "Direct object; only masculine changes: Ich sehe den guten Mann."),
+                L("تقریباً همیشه -en با حرف تعریف: mit dem guten Mann", "Almost always -en with an article: mit dem guten Mann"), L("ملکیت: das Auto des guten Mannes", "Possession: das Auto des guten Mannes")]
     var body: some View {
         List {
-            Section("توضیح") {
-                Text("صفتی که پیش از اسم بیاید پسوند می‌گیرد. پسوند به جنس، حالت و نوع حرف تعریف بستگی دارد. بعد از sein پسوند ندارد: Der Mann ist gut.").lineSpacing(6)
+            Section(L("توضیح", "Explanation")) {
+                Text(L("صفتی که پیش از اسم بیاید پسوند می‌گیرد. پسوند به جنس، حالت و نوع حرف تعریف بستگی دارد. بعد از sein پسوند ندارد: Der Mann ist gut.", "An adjective before a noun takes an ending that depends on gender, case and article. After sein it has none: Der Mann ist gut.")).lineSpacing(6)
             }
             Picker("", selection: $kase) {
                 ForEach(0..<4, id: \.self) { Text(names[$0]).tag($0) }
             }
             .pickerStyle(.segmented)
             Section(names[kase]) {
-                line(["جنس", "der/die", "ein/kein", "بدون"])
+                line([L("جنس", "Gender"), "der/die", "ein/kein", L("بدون", "none")])
                 ForEach(0..<4, id: \.self) { g in
                     line([genders[g]] + tables[kase][g].split(separator: " ").map { "-\($0)" })
                 }
                 Text(tips[kase]).font(.footnote).foregroundColor(.orange)
             }
-            Section("صفت‌های پرکاربرد") {
-                ForEach(pairs("gut|خوب\nschlecht|بد\ngroß|بزرگ\nklein|کوچک\nalt|کهنه / پیر\nneu|نو\njung|جوان\nschön|زیبا\nschnell|سریع"), id: \.self) { p in
+            Section(L("صفت‌های پرکاربرد", "Common adjectives")) {
+                ForEach(pairs(L("gut|خوب\nschlecht|بد\ngroß|بزرگ\nklein|کوچک\nalt|کهنه / پیر\nneu|نو\njung|جوان\nschön|زیبا\nschnell|سریع", "gut|good\nschlecht|bad\ngroß|big\nklein|small\nalt|old\nneu|new\njung|young\nschön|beautiful\nschnell|fast")), id: \.self) { p in
                     SayRow(de: p[0], fa: p[1], color: .orange)
                 }
             }
         }
-        .navigationTitle("صرف صفت")
+        .navigationTitle(L("صرف صفت", "Adjective endings"))
     }
     func line(_ cells: [String]) -> some View {
         HStack {
@@ -1264,7 +1330,8 @@ struct Tip: Hashable {
     let example: String
 }
 
-let tipList: [Tip] = pairs("""
+var tipList: [Tip] { pairs(isEnglish ? tipsEN : tipsFA).map { Tip(level: $0[0], title: $0[1], body: $0[2], example: $0[3]) } }
+let tipsFA = """
 A1|اسم‌های -ung مؤنث‌اند|همچنین -heit، -keit، -schaft، -ion معمولاً die می‌گیرند.|die Zeitung, die Wohnung, die Freiheit
 A1|-chen و -lein خنثی‌اند|شکل کوچک‌سازی همیشه das است.|das Mädchen, das Brötchen
 A1|بسیاری از -er مذکرند|به‌ویژه شغل‌ها و ابزار؛ استثنا هم دارد.|der Lehrer, der Computer
@@ -1283,20 +1350,40 @@ B1|um ... zu|برای بیان هدف.|Ich lerne, um zu arbeiten.
 B2|Passiv|werden + Partizip II|Das Haus wird gebaut.
 B2|Genitiv|ملکیت؛ مذکر و خنثی -s می‌گیرند.|das Ende des Jahres
 C1|Konjunktiv I|نقل قول غیرمستقیم در خبرها.|Er sagt, er habe keine Zeit.
-""").map { Tip(level: $0[0], title: $0[1], body: $0[2], example: $0[3]) }
+"""
+let tipsEN = """
+A1|-ung nouns are feminine|-heit, -keit, -schaft, -ion usually take die.|die Zeitung, die Wohnung, die Freiheit
+A1|-chen and -lein are neuter|Diminutives always take das.|das Mädchen, das Brötchen
+A1|Many -er nouns are masculine|Especially jobs and tools; there are exceptions.|der Lehrer, der Computer
+A1|Verb in second position|In statements the conjugated verb comes second.|Heute lerne ich Deutsch.
+A1|Yes/no questions|The verb comes first.|Kommst du heute?
+A1|Capital letters|All German nouns are capitalised.|das Haus, die Liebe
+A1|nicht and kein|kein for nouns without a definite article, nicht otherwise.|Ich habe kein Geld.
+A1|Accusative: wen / was|Direct object; der becomes den.|Ich kaufe den Apfel.
+A2|Dative: wem|Recipient; der and das become dem, die becomes der.|Ich helfe dem Kind.
+A2|weil and dass|The verb goes to the end of the clause.|Ich bleibe, weil ich krank bin.
+A2|Separable verbs|The prefix goes to the end.|Ich stehe um sechs auf.
+A2|Perfekt with sein|For movement and change of state.|Er ist nach Hause gegangen.
+B1|Konjunktiv II|For requests and wishes.|Ich hätte gern einen Tee.
+B1|Relative clauses|The relative pronoun matches the noun’s gender.|Der Mann, der dort steht, ist Arzt.
+B1|um ... zu|Expresses purpose.|Ich lerne, um zu arbeiten.
+B2|Passive|werden + Partizip II|Das Haus wird gebaut.
+B2|Genitive|Possession; masculine and neuter add -s.|das Ende des Jahres
+C1|Konjunktiv I|Reported speech in the news.|Er sagt, er habe keine Zeit.
+"""
 
 struct TipsView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         let day = Calendar.current.ordinality(of: .day, in: .year, for: Date()) ?? 0
         return List {
-            Section("نکته روز") { card(tipList[day % tipList.count]) }
+            Section(L("نکته روز", "Tip of the day")) { card(tipList[day % tipList.count]) }
                 .listRowBackground(Color.yellow.opacity(0.18))
             ForEach(tipList, id: \.self) { t in
                 Section(t.level) { card(t) }
             }
         }
-        .navigationTitle("نکات گرامری")
+        .navigationTitle(L("نکات گرامری", "Grammar tips"))
     }
     func card(_ t: Tip) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1336,12 +1423,12 @@ struct VerbList: View {
         let items = list
         return List {
             LevelPicker(level: $level, all: true)
-            Section("\(items.count) فعل") {
+            Section(L("\(items.count) فعل", "\(items.count) verbs")) {
                 ForEach(items) { w in
                     NavigationLink { DetailView(word: w) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             German(text: w.title.uppercased()).font(.title3.bold())
-                            Text(w.fa).foregroundColor(.secondary)
+                            Text(w.meaning).foregroundColor(.secondary)
                             German(text: "ich: \(w.verb?.pres[0] ?? "")  |  \(w.verb?.perf ?? "")").font(.footnote).foregroundColor(brand)
                             Tags(word: w)
                         }
@@ -1350,7 +1437,7 @@ struct VerbList: View {
             }
         }
         .searchable(text: $query)
-        .navigationTitle(irregular ? "فعل‌های بی‌قاعده" : "جدول‌های صرف")
+        .navigationTitle(irregular ? L("فعل‌های بی‌قاعده", "Irregular verbs") : L("جدول‌های صرف", "Conjugation tables"))
     }
 }
 
@@ -1369,15 +1456,15 @@ struct Builder: View {
             VStack(spacing: 18) {
                 LevelPicker(level: $level)
                 HStack {
-                    Text("امتیاز: \(score)").bold()
+                    Text(L("امتیاز: \(score)", "Score: \(score)")).bold()
                     Spacer()
-                    Text("جمله \(count)").foregroundColor(.secondary)
+                    Text(L("جمله \(count)", "Sentence \(count)")).foregroundColor(.secondary)
                 }
                 if let w = word { game(w) }
             }
             .padding()
         }
-        .navigationTitle("جمله‌ساز")
+        .navigationTitle(L("جمله‌ساز", "Sentence builder"))
         .onAppear { if word == nil { load() } }
         .onChange(of: level) { _ in load() }
     }
@@ -1385,12 +1472,12 @@ struct Builder: View {
     @ViewBuilder func game(_ w: Word) -> some View {
         let right = picked.map { parts[$0] } == w.ex.split(separator: " ").map(String.init)
         VStack(alignment: .leading, spacing: 8) {
-            Text("به آلمانی ترجمه کنید:").foregroundColor(.secondary)
-            Text(w.exfa).font(.title2.bold())
+            Text(L("به آلمانی ترجمه کنید:", "Translate into German:")).foregroundColor(.secondary)
+            Text(w.exMeaning).font(.title2.bold())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(Panel())
-        Text(picked.isEmpty ? "روی کلمات زیر بزنید" : picked.map { parts[$0] }.joined(separator: " "))
+        Text(picked.isEmpty ? L("روی کلمات زیر بزنید", "Tap the words below") : picked.map { parts[$0] }.joined(separator: " "))
             .font(.title3)
             .frame(maxWidth: .infinity, minHeight: 90)
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.gray, style: StrokeStyle(lineWidth: 2, dash: [8])))
@@ -1404,14 +1491,14 @@ struct Builder: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         if checked {
-            Text(right ? "درست است ✅" : "جواب: \(w.ex)").foregroundColor(right ? .green : .red)
+            Text(right ? L("درست است ✅", "Correct ✅") : L("جواب: \(w.ex)", "Answer: \(w.ex)")).foregroundColor(right ? .green : .red)
         }
         HStack {
-            Button("راهنمایی") { hint(w) }
-            Button("پاک") { picked = []; checked = false }
-            Button("رد کردن") { count += 1; load() }
+            Button(L("راهنمایی", "Hint")) { hint(w) }
+            Button(L("پاک", "Clear")) { picked = []; checked = false }
+            Button(L("رد کردن", "Skip")) { count += 1; load() }
             Spacer()
-            Button(checked ? "بعدی" : "بررسی") {
+            Button(checked ? L("بعدی", "Next") : L("بررسی", "Check")) {
                 if checked { count += 1; load() } else { checked = true; if right { score += 1 } }
             }
             .buttonStyle(.borderedProminent)
@@ -1441,7 +1528,8 @@ struct Builder: View {
     }
 }
 
-let idiomText = """
+var idiomText: String { isEnglish ? idiomTextEN : idiomTextFA }
+let idiomTextFA = """
 Ich drücke dir die Daumen.|برایت دعا می‌کنم موفق شوی.
 Das ist mir Wurst.|برایم فرقی نمی‌کند.
 Alles in Butter.|همه چیز خوب است.
@@ -1468,8 +1556,36 @@ Guten Appetit!|نوش جان!
 Das macht nichts.|پروا ندارد.
 Hals- und Beinbruch!|موفق باشی!
 """
+let idiomTextEN = """
+Ich drücke dir die Daumen.|I’m keeping my fingers crossed for you.
+Das ist mir Wurst.|I don’t care.
+Alles in Butter.|Everything is fine.
+Ich verstehe nur Bahnhof.|I don’t understand a thing.
+Da liegt der Hund begraben.|That is the heart of the problem.
+Tomaten auf den Augen haben|to miss the obvious
+die Nase voll haben|to be fed up
+ins Fettnäpfchen treten|to put your foot in it
+Schwein haben|to be lucky
+blau machen|to skip work or school
+zwei Fliegen mit einer Klappe schlagen|to kill two birds with one stone
+den Nagel auf den Kopf treffen|to hit the nail on the head
+Übung macht den Meister.|Practice makes perfect.
+Aller Anfang ist schwer.|Every beginning is hard.
+Ende gut, alles gut.|All’s well that ends well.
+Morgenstund hat Gold im Mund.|The early bird catches the worm.
+Wer A sagt, muss auch B sagen.|In for a penny, in for a pound.
+Kein Problem!|No problem!
+Keine Ahnung.|No idea.
+Bis bald!|See you soon!
+Gute Besserung!|Get well soon!
+Viel Erfolg!|Good luck!
+Guten Appetit!|Enjoy your meal!
+Das macht nichts.|Never mind.
+Hals- und Beinbruch!|Break a leg!
+"""
 
-let countryText = """
+var countryText: String { isEnglish ? countryTextEN : countryTextFA }
+let countryTextFA = """
 Afghanistan|افغانستان|Kabul
 Deutschland|آلمان|Berlin
 Österreich|اتریش|Wien
@@ -1516,6 +1632,53 @@ Brasilien|برازیل|Brasília
 Argentinien|ارجنتاین|Buenos Aires
 Australien|استرالیا|Canberra
 """
+let countryTextEN = """
+Afghanistan|Afghanistan|Kabul
+Deutschland|Germany|Berlin
+Österreich|Austria|Wien
+die Schweiz|Switzerland|Bern
+Frankreich|France|Paris
+Italien|Italy|Rom
+Spanien|Spain|Madrid
+Portugal|Portugal|Lissabon
+Großbritannien|United Kingdom|London
+Irland|Ireland|Dublin
+die Niederlande|Netherlands|Amsterdam
+Belgien|Belgium|Brüssel
+Dänemark|Denmark|Kopenhagen
+Schweden|Sweden|Stockholm
+Norwegen|Norway|Oslo
+Finnland|Finland|Helsinki
+Polen|Poland|Warschau
+Tschechien|Czechia|Prag
+Ungarn|Hungary|Budapest
+Griechenland|Greece|Athen
+die Türkei|Turkey|Ankara
+Russland|Russia|Moskau
+die Ukraine|Ukraine|Kiew
+der Iran|Iran|Teheran
+Pakistan|Pakistan|Islamabad
+Tadschikistan|Tajikistan|Duschanbe
+Usbekistan|Uzbekistan|Taschkent
+Turkmenistan|Turkmenistan|Aschgabat
+Indien|India|Neu-Delhi
+China|China|Peking
+Japan|Japan|Tokio
+Südkorea|South Korea|Seoul
+Indonesien|Indonesia|Jakarta
+Saudi-Arabien|Saudi Arabia|Riad
+der Irak|Iraq|Bagdad
+Katar|Qatar|Doha
+Ägypten|Egypt|Kairo
+Marokko|Morocco|Rabat
+Kenia|Kenya|Nairobi
+die USA|USA|Washington
+Kanada|Canada|Ottawa
+Mexiko|Mexico|Mexiko-Stadt
+Brasilien|Brazil|Brasília
+Argentinien|Argentina|Buenos Aires
+Australien|Australia|Canberra
+"""
 
 struct CountryView: View {
     @EnvironmentObject var store: Store
@@ -1523,7 +1686,7 @@ struct CountryView: View {
         List(pairs(countryText), id: \.self) { c in
             SayRow(de: "\(c[0]) – \(c[2])", fa: c[1], color: .green)
         }
-        .navigationTitle("کشورها و پایتخت‌ها")
+        .navigationTitle(L("کشورها و پایتخت‌ها", "Countries and capitals"))
     }
 }
 
@@ -1552,12 +1715,12 @@ struct ClockGame: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Picker("درجه", selection: $mode) {
-                    Text("آسان").tag(0); Text("متوسط").tag(1); Text("سخت").tag(2)
+                Picker(L("درجه", "Difficulty"), selection: $mode) {
+                    Text(L("آسان", "Easy")).tag(0); Text(L("متوسط", "Medium")).tag(1); Text(L("سخت", "Hard")).tag(2)
                 }
                 .pickerStyle(.segmented)
                 HStack {
-                    Text("سؤال \(round) از \(total)")
+                    Text(L("سؤال \(round) از \(total)", "Question \(round) of \(total)"))
                     Spacer()
                     Label("\(score)", systemImage: "star.fill").foregroundColor(.orange)
                 }
@@ -1579,17 +1742,17 @@ struct ClockGame: View {
                 }
                 .environment(\.layoutDirection, .leftToRight)
                 if picked != nil {
-                    Text(picked == answer ? "آفرین! درست است ✅" : "درست: \(answer)").font(.headline)
-                    Button { store.say(answer) } label: { Label("تلفظ", systemImage: "speaker.wave.2.fill") }
-                    if round == total { Text("نتیجه: \(score) از \(total)").font(.title3.bold()) }
-                    Button(round == total ? "بازی دوباره" : "سؤال بعدی") { next() }
+                    Text(picked == answer ? L("آفرین! درست است ✅", "Well done! ✅") : L("درست: \(answer)", "Correct: \(answer)")).font(.headline)
+                    Button { store.say(answer) } label: { Label(L("تلفظ", "Pronounce"), systemImage: "speaker.wave.2.fill") }
+                    if round == total { Text(L("نتیجه: \(score) از \(total)", "Result: \(score) of \(total)")).font(.title3.bold()) }
+                    Button(round == total ? L("بازی دوباره", "Play again") : L("سؤال بعدی", "Next question")) { next() }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                 }
             }
             .padding()
         }
         .background(canvas.ignoresSafeArea())
-        .navigationTitle("بازی ساعت")
+        .navigationTitle(L("بازی ساعت", "Clock game"))
         .onAppear { if options.isEmpty { load() } }
         .onChange(of: mode) { _ in restart() }
     }
@@ -1648,25 +1811,20 @@ struct GrammarView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("گرامر را گام به گام بیاموزید") {
-                    NavigationLink { PrepView().lesson(prepLesson) } label: { label("حروف اضافه", "Präpositionen", "arrow.left.arrow.right", .indigo) }
-                    NavigationLink { VerbList(irregular: false).lesson(konjLesson) } label: { label("صرف فعل‌ها", "Konjugation", "arrow.triangle.branch", .blue) }
+                Section(L("گرامر را گام به گام بیاموزید", "Learn grammar step by step")) {
+                    NavigationLink { PrepView().lesson(prepLesson) } label: { label(L("حروف اضافه", "Prepositions"), "Präpositionen", "arrow.left.arrow.right", .indigo) }
+                    NavigationLink { VerbList(irregular: false).lesson(konjLesson) } label: { label(L("صرف فعل‌ها", "Conjugation"), "Konjugation", "arrow.triangle.branch", .blue) }
                     NavigationLink {
-                        LessonView(title: "زمان گذشته", text: pastLesson)
-                    } label: { label("زمان گذشته", "Perfekt & Präteritum", "clock.fill", .purple) }
-                    NavigationLink { PronounView().lesson(pronLesson) } label: { label("ضمایر", "Pronomen", "person.fill", .teal) }
-                    NavigationLink { AdjView().lesson(adjLesson) } label: { label("صفت‌ها", "Adjektivdeklination", "paintpalette.fill", .orange) }
-                    NavigationLink { Builder().lesson(satzLesson) } label: { label("جمله‌ساز", "Satzbauer", "hammer.fill", .pink) }
-                    NavigationLink { TipsView().lesson(tipLesson) } label: { label("نکات گرامری", "Grammatik-Tipps", "lightbulb.fill", .yellow) }
-                    NavigationLink { VerbList(irregular: true).lesson(irrLesson) } label: { label("فعل‌های بی‌قاعده", "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
-                }
-                Section("بخش‌های ویژه") {
-                    NavigationLink { SayList(title: "اصطلاحات روزمره", intro: "", text: idiomText, color: .orange) } label: { label("اصطلاحات روزمره", "Redewendungen", "bubble.left.and.bubble.right.fill", .orange) }
-                    NavigationLink { ClockGame() } label: { label("بازی ساعت", "Die Uhr", "clock.fill", .indigo) }
-                    NavigationLink { CountryView() } label: { label("کشورها و پایتخت‌ها", "Länder und Hauptstädte", "globe", .green) }
+                        LessonView(title: L("زمان گذشته", "Past tense"), text: pastLesson)
+                    } label: { label(L("زمان گذشته", "Past tense"), "Perfekt & Präteritum", "clock.fill", .purple) }
+                    NavigationLink { PronounView().lesson(pronLesson) } label: { label(L("ضمایر", "Pronouns"), "Pronomen", "person.fill", .teal) }
+                    NavigationLink { AdjView().lesson(adjLesson) } label: { label(L("صفت‌ها", "Adjectives"), "Adjektivdeklination", "paintpalette.fill", .orange) }
+                    NavigationLink { Builder().lesson(satzLesson) } label: { label(L("جمله‌ساز", "Sentence builder"), "Satzbauer", "hammer.fill", .pink) }
+                    NavigationLink { TipsView().lesson(tipLesson) } label: { label(L("نکات گرامری", "Grammar tips"), "Grammatik-Tipps", "lightbulb.fill", .yellow) }
+                    NavigationLink { VerbList(irregular: true).lesson(irrLesson) } label: { label(L("فعل‌های بی‌قاعده", "Irregular verbs"), "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
                 }
             }
-            .navigationTitle("گرامر")
+            .navigationTitle(L("گرامر", "Grammar"))
         }
     }
     func label(_ fa: String, _ de: String, _ icon: String, _ color: Color) -> some View {
@@ -1681,35 +1839,51 @@ struct GrammarView: View {
     }
 }
 
+struct Badge: Identifiable {
+    let id: String
+    let icon: String
+    let value: Int
+    let goal: Int
+}
+
 struct Achievements: View {
     @EnvironmentObject var store: Store
+    var badges: [Badge] {
+        let known = store.known.count
+        let mastered = store.boxes.values.filter { $0 == 5 }.count
+        var list: [Badge] = []
+        for g in [50, 250, 1000, 2500, 5000] {
+            list.append(Badge(id: L("\(g) لغت", "\(g) words"), icon: "book.fill", value: known, goal: g))
+        }
+        for g in [50, 500, 2000] {
+            list.append(Badge(id: L("\(g) لغت تثبیت‌شده", "\(g) mastered"), icon: "brain.head.profile", value: mastered, goal: g))
+        }
+        for g in [7, 30, 100, 365] {
+            list.append(Badge(id: L("\(g) روز پیاپی", "\(g)-day streak"), icon: "flame.fill", value: store.streak, goal: g))
+        }
+        for g in [1000, 10000, 50000] {
+            list.append(Badge(id: "\(g) XP", icon: "trophy.fill", value: store.xp, goal: g))
+        }
+        return list
+    }
     var body: some View {
-        let items: [(String, String, String, Bool)] = [
-            ("اولین کلمه", "اولین لغت را یاد بگیرید", "book.fill", store.known.count >= 1),
-            ("استاد کلمات", "۵۰ لغت یاد بگیرید", "graduationcap.fill", store.known.count >= 50),
-            ("ثابت‌قدم", "۳ روز پیاپی", "flame.fill", store.streak >= 3),
-            ("متعهد", "۷ روز پیاپی", "star.fill", store.streak >= 7),
-            ("ستاره نو", "۱۰۰ XP", "trophy.fill", store.xp >= 100),
-            ("موفق", "۵۰۰ XP", "medal.fill", store.xp >= 500)
-        ]
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            ForEach(items, id: \.0) { item in
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+            ForEach(badges) { b in
                 VStack(spacing: 6) {
-                    Image(systemName: item.2).font(.title2)
+                    Image(systemName: b.value >= b.goal ? b.icon : "lock.fill").font(.title2)
                         .foregroundColor(.white)
                         .frame(width: 52, height: 52)
-                        .background(item.3 ? Color.orange : Color.gray.opacity(0.4))
+                        .background(b.value >= b.goal ? Color.orange : Color.gray.opacity(0.4))
                         .clipShape(Circle())
-                    Text(item.0).font(.caption.bold())
-                    Text(item.1).font(.caption2).foregroundColor(.secondary)
+                    Text(b.id).font(.caption.bold())
+                    ProgressView(value: Double(min(b.value, b.goal)), total: Double(b.goal))
+                    Text("\(min(b.value, b.goal))/\(b.goal)").font(.caption2).foregroundColor(.secondary)
                 }
                 .multilineTextAlignment(.center)
-                .opacity(item.3 ? 1 : 0.6)
             }
         }
     }
 }
-
 // MARK: - درس‌های مفصل گرامر
 struct LessonView: View {
     let title: String
@@ -1740,12 +1914,13 @@ struct LessonView: View {
 extension View {
     func lesson(_ text: String) -> some View {
         toolbar {
-            NavigationLink("شرح کامل") { LessonView(title: "شرح کامل", text: text) }
+            NavigationLink(L("شرح کامل", "Full lesson")) { LessonView(title: "شرح کامل", text: text) }
         }
     }
 }
 
-let prepLesson = """
+var prepLesson: String { isEnglish ? prepLessonEN : prepLessonFA }
+let prepLessonFA = """
 # همیشه با Akkusativ
 durch, für, gegen, ohne, um, bis, entlang (بعد از اسم)
 Das Geschenk ist für meinen Bruder.|تحفه برای برادرم است.
@@ -1766,7 +1941,8 @@ Trotz des Regens gehen wir.|با وجود باران می‌رویم.
 in dem = im، an dem = am، zu der = zur، zu dem = zum، in das = ins، bei dem = beim
 """
 
-let konjLesson = """
+var konjLesson: String { isEnglish ? konjLessonEN : konjLessonFA }
+let konjLessonFA = """
 # پسوندهای زمان حال
 ich -e، du -st، er/sie/es -t، wir -en، ihr -t، sie/Sie -en
 ich lerne, du lernst, er lernt|من می‌آموزم، تو می‌آموزی، او می‌آموزد
@@ -1789,7 +1965,8 @@ Komm! Kommt! Kommen Sie!|بیا! بیایید! تشریف بیاورید!
 Ich werde morgen arbeiten.|فردا کار خواهم کرد.
 """
 
-let pastLesson = """
+var pastLesson: String { isEnglish ? pastLessonEN : pastLessonFA }
+let pastLessonFA = """
 # Perfekt
 بیشتر در گفتار: haben یا sein در جای دوم و Partizip II در آخر.
 Ich habe Brot gekauft.|نان خریدم.
@@ -1811,7 +1988,8 @@ Ich hatte keine Zeit.|وقت نداشتم.
 Als er ankam, war ich schon gegangen.|وقتی رسید، من رفته بودم.
 """
 
-let pronLesson = """
+var pronLesson: String { isEnglish ? pronLessonEN : pronLessonFA }
+let pronLessonFA = """
 # شخصی: Nominativ، Akkusativ، Dativ
 ich, mich, mir|من
 du, dich, dir|تو
@@ -1832,7 +2010,8 @@ Der Mann, der dort steht, ist mein Lehrer.|مردی که آنجا ایستاده
 Die Frau, der ich helfe, ist alt.|زنی که کمکش می‌کنم، پیر است.
 """
 
-let adjLesson = """
+var adjLesson: String { isEnglish ? adjLessonEN : adjLessonFA }
+let adjLessonFA = """
 # بعد از der, die, das
 در Nominativ مفرد و Akkusativ مؤنث و خنثی e؛ در دیگر حالت‌ها en.
 der gute Mann, den guten Mann, dem guten Mann|مذکر: N, A, D
@@ -1853,7 +2032,8 @@ Er ist größer als ich.|او از من قدبلندتر است.
 Sie ist so groß wie ich.|او هم‌قد من است.
 """
 
-let satzLesson = """
+var satzLesson: String { isEnglish ? satzLessonEN : satzLessonFA }
+let satzLessonFA = """
 # جملهٔ اصلی: فعل در جای دوم
 Heute lerne ich Deutsch.|امروز آلمانی می‌آموزم.
 # سؤال
@@ -1874,7 +2054,8 @@ Ich habe kein Auto.|موتر ندارم.
 Ich komme heute nicht.|امروز نمی‌آیم.
 """
 
-let tipLesson = """
+var tipLesson: String { isEnglish ? tipLessonEN : tipLessonFA }
+let tipLessonFA = """
 # شناختن جنس اسم
 -ung, -heit, -keit, -schaft, -ion, -tät|معمولاً die
 -chen, -lein|همیشه das
@@ -1889,7 +2070,8 @@ Genitiv: wessen?|مالکیت
 همهٔ اسم‌ها با حرف بزرگ شروع می‌شوند.
 """
 
-let irrLesson = """
+var irrLesson: String { isEnglish ? irrLessonEN : irrLessonFA }
+let irrLessonFA = """
 # سه شکل اصلی را یکجا حفظ کنید
 مصدر، Präteritum و Partizip II
 # گروه‌های تغییر صدا
@@ -1903,4 +2085,150 @@ fahren, fuhr, gefahren|a, u, a
 bringen, brachte, gebracht|تغییر ریشه با پسوند te و t
 denken, dachte, gedacht|فکر کردن
 wissen, wusste, gewusst|دانستن
+"""
+
+var isEnglish: Bool { UserDefaults.standard.string(forKey: "lang") == "en" }
+func L(_ fa: String, _ en: String) -> String { isEnglish ? en : fa }
+let englishNames: [String: String] = ["انسان و خانواده": "People and family","بدن و صحت": "Body and health","لباس و اشیای شخصی": "Clothes and belongings","خوردن و نوشیدن": "Food and drink","خانه و زندگی": "Home and living","اعداد و وقت": "Numbers and time","مکتب و زبان": "School and language","کار و مسلک": "Work and careers","خرید و پول": "Shopping and money","سفر و شهر": "Travel and city","طبیعت و هوا": "Nature and weather","رنگ‌ها و توصیف": "Colours and description","تفریح و ارتباطات": "Leisure and communication","فعل‌ها": "Verbs","کلمات دستوری و عبارات": "Function words and phrases","خانواده و روابط": "Family and relationships","شخصیت و احساسات": "Personality and feelings","صحت و بدن": "Health and body","خانه و وسایل": "Home and appliances","اشیا، مواد و تخنیک": "Objects, materials, technology","آموزش و زبان": "Education and language","اقتصاد، پول و خرید": "Economy, money, shopping","سفر، ترافیک و مکان‌ها": "Travel, traffic, places","طبیعت و محیط زیست": "Nature and environment","رسانه، فرهنگ و تفریح": "Media, culture, leisure","سیاست، جامعه و قانون": "Politics, society, law","گفتگو و ارتباط": "Conversation","کارهای روزمره و حرکت": "Daily routines and movement","برنامه، تغییر و نتیجه": "Plans, change, results","تفکر، نظر و گفتگو": "Thinking and opinions","صفت‌ها و توصیف": "Adjectives","وقت، مقدار و اندازه": "Time, amount, size","کلمات دستوری و ربط": "Grammar words","مفاهیم و کلمات عمومی": "General concepts","تغییر، روند و تأثیر": "Change and impact","احساسات و حالات": "Emotions","شخصیت و اخلاق": "Character and ethics","علم، تحقیق و مفاهیم اکادمیک": "Science and academia","عبارات و اصطلاحات": "Phrases and idioms","همه": "All","اسم": "Noun","فعل": "Verb","صفت": "Adjective","قید": "Adverb","قید و سایر": "Adverb/other","ضمیر": "Pronoun","حرف اضافه": "Preposition","حرف ربط": "Conjunction","کلمه پرسشی": "Question word","عدد": "Number","اصطلاح": "Idiom","سایر": "Other","بدون مفعول": "No object","ترکیب ثابت": "Fixed expression","مصدر فعل دیگر (Modalverb)": "Modal verb"]
+func trName(_ name: String) -> String { isEnglish ? (englishNames[name] ?? name) : name }
+
+let prepLessonEN = """
+# Always accusative
+durch, für, gegen, ohne, um, bis, entlang (after the noun)
+Das Geschenk ist für meinen Bruder.|The present is for my brother.
+# Always dative
+aus, bei, mit, nach, seit, von, zu, gegenüber, ab
+Ich fahre mit dem Bus.|I go by bus.
+# Two-way prepositions
+an, auf, hinter, in, neben, über, unter, vor, zwischen
+Use the accusative for wohin? (movement) and the dative for wo? (position).
+Ich lege das Buch auf den Tisch.|I put the book on the table.
+Das Buch liegt auf dem Tisch.|The book is on the table.
+# With genitive
+während, wegen, trotz, statt, innerhalb, außerhalb
+# Contractions
+in dem = im, an dem = am, zu der = zur, zu dem = zum, in das = ins, bei dem = beim
+"""
+
+let konjLessonEN = """
+# Present tense endings
+ich -e, du -st, er/sie/es -t, wir -en, ihr -t, sie/Sie -en
+Stems ending in t or d add an e: du arbeitest, er findet.
+# Vowel changes (du and er)
+du fährst, er fährt|a to ä
+du sprichst, er spricht|e to i
+du liest, er liest|e to ie
+# Separable verbs
+Ich stehe um sechs Uhr auf.|I get up at six.
+The prefixes be, emp, ent, er, ge, ver, zer never separate.
+# Modal verbs
+Ich kann gut kochen.|I can cook well.
+# Imperative
+Komm! Kommt! Kommen Sie!|Come!
+# Future
+Ich werde morgen arbeiten.|I will work tomorrow.
+"""
+
+let pastLessonEN = """
+# Perfekt
+Mostly spoken: haben or sein in second position, Partizip II at the end.
+Ich habe Brot gekauft.|I bought bread.
+Er ist nach Kabul gefahren.|He went to Kabul.
+Use sein for movement, change of state, sein and bleiben.
+# Partizip II
+gemacht, gearbeitet|regular: ge + stem + t
+gefahren, gesehen|irregular: ge + stem + en
+aufgestanden, eingekauft|separable: ge after the prefix
+besucht, studiert|inseparable and -ieren: no ge
+# Präteritum
+Mostly written; war, hatte and modals are common in speech too.
+ich machte, ich ging|regular, irregular
+# Plusquamperfekt
+Als er ankam, war ich schon gegangen.|When he arrived, I had already left.
+"""
+
+let pronLessonEN = """
+# Personal: nominative, accusative, dative
+ich, mich, mir|I, me
+du, dich, dir|you
+er, ihn, ihm|he, him
+sie, sie, ihr|she, her
+es, es, ihm|it
+wir, uns, uns|we, us
+ihr, euch, euch|you (plural)
+sie / Sie, sie / Sie, ihnen / Ihnen|they / you (formal)
+# Possessives
+mein, dein, sein, ihr, unser, euer, ihr, Ihr|endings like ein
+# Reflexive
+Ich wasche mir die Hände.|I wash my hands.
+# Relative
+Der Mann, der dort steht, ist mein Lehrer.|The man standing there is my teacher.
+Die Frau, der ich helfe, ist alt.|The woman I am helping is old.
+"""
+
+let adjLessonEN = """
+# After der, die, das
+Ending e in the nominative singular and feminine/neuter accusative; otherwise en.
+der gute Mann, den guten Mann, dem guten Mann|masculine: N, A, D
+die guten Kinder|plural
+# After ein, kein, mein
+ein guter Mann, ein gutes Kind, eine gute Frau|nominative
+einen guten Mann|masculine accusative
+einem guten Mann, einer guten Frau|dative
+# Without article
+guter Wein, gute Milch, gutes Brot|the adjective shows the gender
+# No ending
+Das Kind ist gut.|No ending after sein.
+# Comparison
+Er ist größer als ich.|He is taller than me.
+Sie ist so groß wie ich.|She is as tall as me.
+"""
+
+let satzLessonEN = """
+# Main clause: verb in second position
+Heute lerne ich Deutsch.|Today I am learning German.
+# Questions
+Wann kommst du?|When are you coming?
+# Order of adverbials
+Time, cause, manner, place (TeKaMoLo)
+Ich fahre heute wegen der Arbeit mit dem Zug nach Berlin.|Today I am taking the train to Berlin for work.
+# und, aber, oder, denn, sondern
+The word order does not change.
+# Subordinate clause: verb at the end
+weil, dass, wenn, als, ob, obwohl, damit, bevor, nachdem
+Ich bleibe, weil ich krank bin.|I am staying because I am ill.
+# Negation
+Ich habe kein Auto.|I do not have a car.
+Ich komme heute nicht.|I am not coming today.
+"""
+
+let tipLessonEN = """
+# Noun gender
+-ung, -heit, -keit, -schaft, -ion, -tät|usually die
+-chen, -lein|always das
+male persons in -er, -ling, -ismus|usually der
+Days, months and seasons are der.
+# Cases
+Nominativ: wer? was?|subject
+Akkusativ: wen? was?|direct object
+Dativ: wem?|recipient
+Genitiv: wessen?|possession
+# Writing
+All nouns start with a capital letter.
+"""
+
+let irrLessonEN = """
+# Learn the three forms together
+Infinitive, Präteritum, Partizip II
+# Vowel patterns
+bleiben, blieb, geblieben|ei, ie, ie
+fliegen, flog, geflogen|ie, o, o
+finden, fand, gefunden|i, a, u
+nehmen, nahm, genommen|e, a, o
+geben, gab, gegeben|e, a, e
+fahren, fuhr, gefahren|a, u, a
+# Mixed verbs
+bringen, brachte, gebracht|to bring
+denken, dachte, gedacht|to think
+wissen, wusste, gewusst|to know
 """
