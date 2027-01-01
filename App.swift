@@ -25,6 +25,8 @@ struct Word: Codable, Identifiable, Hashable {
     let ant: String
     let komp: String?
     let sup: String?
+    let lv: Int
+    let pos: String
     var title: String { verb?.inf ?? de }
     var id: Int { n }
     var color: Color {
@@ -39,6 +41,7 @@ struct Category: Codable {
     let de: String
     let group: String
     let fa: String
+    let lv: Int
 }
 
 struct Book: Codable {
@@ -51,11 +54,18 @@ struct Book: Codable {
         else { return Book(categories: [], words: []) }
         return book
     }()
-    var groups: [String] {
+    func groups(_ level: Int) -> [String] {
         var out: [String] = []
-        for c in categories where !out.contains(c.group) { out.append(c.group) }
+        for c in categories where c.lv == level && !out.contains(c.group) { out.append(c.group) }
         return out
     }
+}
+
+let levels = ["A1", "A2", "B1", "B2", "C1"]
+let levelColors: [Color] = [.red, .green, .blue, .purple, .orange]
+
+func pool(_ level: Int) -> [Word] {
+    level < 0 ? Book.shared.words : Book.shared.words.filter { $0.lv == level }
 }
 
 final class Store: ObservableObject {
@@ -136,7 +146,6 @@ let brandGradient = LinearGradient(colors: [Color(red: 0.76, green: 0.07, blue: 
 
 let groupColors: [Color] = [.pink, .red, .purple, .orange, .brown, .indigo, .blue, .cyan, .green, .teal, .mint, .pink, .purple, .orange, .blue]
 let canvas = LinearGradient(colors: [Color.orange.opacity(0.10), Color.pink.opacity(0.07), Color.blue.opacity(0.10)], startPoint: .top, endPoint: .bottom)
-let groupIcons = ["person.2.fill", "heart.fill", "tshirt.fill", "fork.knife", "house.fill", "clock.fill", "book.fill", "briefcase.fill", "cart.fill", "tram.fill", "leaf.fill", "paintpalette.fill", "gamecontroller.fill", "figure.walk", "textformat.abc"]
 
 @main
 struct WortApp: App {
@@ -161,9 +170,20 @@ struct WortApp: App {
     }
 }
 
-func words(inGroup group: String) -> [Word] {
+func words(inGroup group: String, level: Int) -> [Word] {
     let cats = Book.shared.categories
-    return Book.shared.words.filter { cats[$0.c].group == group }
+    return Book.shared.words.filter { $0.lv == level && cats[$0.c].group == group }
+}
+
+func icon(_ group: String) -> String {
+    let map = [("خانواده", "person.2.fill"), ("شخصیت", "face.smiling.fill"), ("احساسات", "face.smiling.fill"),
+               ("صحت", "heart.fill"), ("لباس", "tshirt.fill"), ("خوردن", "fork.knife"), ("خانه", "house.fill"),
+               ("وقت", "clock.fill"), ("مکتب", "book.fill"), ("آموزش", "book.fill"), ("کارهای", "figure.walk"),
+               ("کار", "briefcase.fill"), ("خرید", "cart.fill"), ("سفر", "tram.fill"), ("طبیعت", "leaf.fill"),
+               ("توصیف", "paintpalette.fill"), ("رسانه", "play.tv.fill"), ("تفریح", "gamecontroller.fill"),
+               ("سیاست", "building.columns.fill"), ("علم", "graduationcap.fill"), ("گفتگو", "bubble.left.and.bubble.right.fill"),
+               ("تفکر", "brain.head.profile"), ("اشیا", "wrench.and.screwdriver.fill"), ("فعل", "figure.run")]
+    return map.first { group.contains($0.0) }?.1 ?? "textformat.abc"
 }
 
 struct Panel: ViewModifier {
@@ -191,6 +211,7 @@ struct IconBadge: View {
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("level") private var level = 0
     let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
     var body: some View {
@@ -198,9 +219,10 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     hero
+                    LevelPicker(level: $level)
                     wordOfDay
                     LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(Array(Book.shared.groups.enumerated()), id: \.element) { i, group in
+                        ForEach(Array(Book.shared.groups(level).enumerated()), id: \.element) { i, group in
                             tile(i, group)
                         }
                     }
@@ -208,13 +230,15 @@ struct HomeView: View {
                 .padding()
             }
             .background(canvas.ignoresSafeArea())
-            .navigationTitle("واژه‌نامه A1")
+            .navigationTitle("واژه‌نامه رضا وفا")
         }
     }
 
     var hero: some View {
-        let total = max(Book.shared.words.count, 1)
-        let part = Double(store.known.count) / Double(total)
+        let list = pool(level)
+        let total = max(list.count, 1)
+        let done = list.filter { store.known.contains($0.n) }.count
+        let part = Double(done) / Double(total)
         return HStack(spacing: 18) {
             ZStack {
                 Circle().stroke(Color.white.opacity(0.25), lineWidth: 10)
@@ -225,7 +249,7 @@ struct HomeView: View {
             }
             .frame(width: 86, height: 86)
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(store.known.count) از \(total) لغت").font(.title3.bold())
+                Text("\(done) از \(total) لغت \(levels[level])").font(.title3.bold())
                 Label("\(store.streak) روز پیاپی", systemImage: "flame.fill")
                 Label("امروز \(store.today) تمرین", systemImage: "checkmark.seal.fill")
             }
@@ -238,7 +262,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder var wordOfDay: some View {
-        let all = Book.shared.words
+        let all = pool(level)
         if !all.isEmpty {
             let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
             let w = all[(day * 37) % all.count]
@@ -260,14 +284,14 @@ struct HomeView: View {
     }
 
     func tile(_ i: Int, _ group: String) -> some View {
-        let list = words(inGroup: group)
+        let list = words(inGroup: group, level: level)
         let done = list.filter { store.known.contains($0.n) }.count
         let color = groupColors[i % groupColors.count]
         return NavigationLink {
-            GroupView(group: group)
+            GroupView(group: group, level: level)
         } label: {
             VStack(alignment: .leading, spacing: 10) {
-                IconBadge(name: groupIcons[i % groupIcons.count], color: color)
+                IconBadge(name: icon(group), color: color)
                 Text(group)
                     .font(.subheadline.bold())
                     .foregroundColor(.primary)
@@ -287,12 +311,13 @@ struct HomeView: View {
 
 struct GroupView: View {
     let group: String
+    let level: Int
     var body: some View {
         let cats = Book.shared.categories
-        let ids = cats.indices.filter { cats[$0].group == group }
+        let ids = cats.indices.filter { cats[$0].group == group && cats[$0].lv == level }
         return List {
             NavigationLink {
-                WordList(title: group, words: words(inGroup: group))
+                WordList(title: group, words: words(inGroup: group, level: level))
             } label: {
                 Label("همه لغات این بخش", systemImage: "square.stack.3d.up.fill")
             }
@@ -388,18 +413,20 @@ struct WordList: View {
 
 struct PracticeView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("level") private var level = 0
     @State private var session: Session?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    LevelPicker(level: $level)
                     Button { session = makeSession(.cards, store.dueWords) } label: {
                         row("arrow.clockwise", brand, "مرور امروز", "\(store.dueWords.count) لغت آماده مرور")
                     }
                     .disabled(store.dueWords.isEmpty)
                     ForEach(Mode.allCases) { m in
-                        Button { session = makeSession(m, Book.shared.words) } label: {
+                        Button { session = makeSession(m, pool(level)) } label: {
                             row(m.icon, m.color, m.title, "۲۰ سوال تصادفی")
                         }
                     }
@@ -607,7 +634,7 @@ struct QuizView: View {
             options = ["der", "die", "das"]
         } else {
             let right = correct(w)
-            let others = Set(Book.shared.words.map { $0.fa }).subtracting([right])
+            let others = Set(Book.shared.words.filter { $0.lv == w.lv && $0.pos == w.pos }.map { $0.fa }).subtracting([right])
             options = (Array(others.shuffled().prefix(3)) + [right]).shuffled()
         }
         if mode == .listen { store.say(w.title) }
@@ -678,6 +705,16 @@ struct ProfileView: View {
                     stat("یاد گرفته", "checkmark.circle.fill", store.known.count)
                     stat("روز پیاپی", "flame.fill", store.streak)
                     stat("تمرین امروز", "calendar", store.today)
+                }
+                Section("پیشرفت در سطح‌ها") {
+                    ForEach(0..<5, id: \.self) { i in
+                        let list = pool(i)
+                        let done = list.filter { store.known.contains($0.n) }.count
+                        ProgressView(value: Double(done), total: Double(max(list.count, 1))) {
+                            Text("\(levels[i]): \(done) از \(list.count)")
+                        }
+                        .tint(levelColors[i])
+                    }
                 }
                 Section("لیست‌های من") {
                     NavigationLink {
@@ -752,6 +789,37 @@ struct ProfileView: View {
     }
 }
 
+struct Tags: View {
+    let word: Word
+    var body: some View {
+        HStack(spacing: 6) {
+            tag(levels[word.lv], levelColors[word.lv])
+            tag(word.pos, .gray)
+        }
+    }
+    func tag(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(.caption2.bold())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.18))
+            .foregroundColor(color)
+            .clipShape(Capsule())
+    }
+}
+
+struct LevelPicker: View {
+    @Binding var level: Int
+    var all = false
+    var body: some View {
+        Picker("سطح", selection: $level) {
+            if all { Text("همه").tag(-1) }
+            ForEach(0..<5, id: \.self) { Text(levels[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
 struct German: View {
     let text: String
     var body: some View {
@@ -775,6 +843,7 @@ struct WordRow: View {
                         German(text: v.short).font(.caption).foregroundColor(brand)
                     }
                     Text(word.fa).foregroundColor(.secondary)
+                    Tags(word: word)
                 }
                 Spacer()
                 if store.known.contains(word.n) {
@@ -802,6 +871,7 @@ struct DetailView: View {
         List {
             Section {
                 German(text: word.title).font(.largeTitle.bold()).foregroundColor(word.color)
+                Tags(word: word)
                 Text(word.fa).font(.title2)
                 Button { store.say(word.title) } label: {
                     Label("تلفظ لغت", systemImage: "speaker.wave.2.fill")
@@ -843,6 +913,9 @@ struct DetailView: View {
 
 struct SearchView: View {
     @State private var query = ""
+    @State private var level = -1
+    @State private var pos = "همه"
+    let kinds = ["همه", "اسم", "فعل", "صفت", "قید", "قید و سایر", "ضمیر", "حرف اضافه", "حرف ربط", "کلمه پرسشی", "عدد", "اصطلاح", "سایر"]
 
     func fold(_ s: String) -> String {
         s.replacingOccurrences(of: "\u{200c}", with: "")
@@ -854,17 +927,28 @@ struct SearchView: View {
 
     var results: [Word] {
         let q = fold(query)
-        if q.isEmpty { return Book.shared.words }
-        return Book.shared.words.filter { fold($0.de).contains(q) || fold($0.fa).contains(q) }
+        var list = pool(level)
+        if pos != "همه" { list = list.filter { $0.pos == pos } }
+        if q.isEmpty { return list }
+        return list.filter { fold($0.de).contains(q) || fold($0.fa).contains(q) }
     }
 
     var body: some View {
         NavigationStack {
-            List(results) { WordRow(word: $0) }
-                .navigationTitle("جستجو")
-                .searchable(text: $query, prompt: "آلمانی یا دری")
-                .autocorrectionDisabled()
+            List {
+                Section {
+                    LevelPicker(level: $level, all: true)
+                    Picker("نوع کلمه", selection: $pos) {
+                        ForEach(kinds, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                Section("\(results.count) لغت") {
+                    ForEach(results) { WordRow(word: $0) }
+                }
+            }
+            .navigationTitle("جستجو")
+            .searchable(text: $query, prompt: "آلمانی یا دری")
+            .autocorrectionDisabled()
         }
     }
 }
-
