@@ -2,6 +2,14 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+struct Verb: Codable, Hashable {
+    let inf: String
+    let pres: [String]
+    let prat: String
+    let perf: String
+    var short: String { "er \(pres[2]) · \(prat) · \(perf)" }
+}
+
 struct Word: Codable, Identifiable, Hashable {
     let n: Int
     let c: Int
@@ -10,6 +18,8 @@ struct Word: Codable, Identifiable, Hashable {
     let fa: String
     let exfa: String
     let op: String
+    let verb: Verb?
+    var title: String { verb?.inf ?? de }
     var id: Int { n }
     var color: Color {
         if de.hasPrefix("der ") { return .blue }
@@ -115,11 +125,10 @@ final class Store: ObservableObject {
     }
 }
 
-let brand = Color(red: 0.07, green: 0.42, blue: 0.48)
-let brandGradient = LinearGradient(colors: [Color(red: 0.05, green: 0.30, blue: 0.42), Color(red: 0.08, green: 0.55, blue: 0.52)], startPoint: .topLeading, endPoint: .bottomTrailing)
+let brand = Color(red: 0.757, green: 0.071, blue: 0.122)
+let brandGradient = LinearGradient(colors: [Color(red: 0.482, green: 0.027, blue: 0.063), Color(red: 0.757, green: 0.071, blue: 0.122)], startPoint: .topLeading, endPoint: .bottomTrailing)
 
 let groupIcons = ["person.2.fill", "heart.fill", "tshirt.fill", "fork.knife", "house.fill", "clock.fill", "book.fill", "briefcase.fill", "cart.fill", "tram.fill", "leaf.fill", "paintpalette.fill", "gamecontroller.fill", "figure.walk", "textformat.abc"]
-let groupColors: [Color] = [.pink, .red, .purple, .orange, .brown, .indigo, .blue, .gray, .green, .teal, .mint, .pink, .purple, .orange, .cyan]
 
 @main
 struct WortApp: App {
@@ -190,7 +199,7 @@ struct HomeView: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(brand.opacity(0.06))
             .navigationTitle("واژه‌نامه A1")
         }
     }
@@ -229,10 +238,10 @@ struct HomeView: View {
                 DetailView(word: w)
             } label: {
                 HStack(spacing: 14) {
-                    IconBadge(name: "sun.max.fill", color: .yellow)
+                    IconBadge(name: "sun.max.fill", color: brand)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("لغت امروز").font(.caption).foregroundColor(.secondary)
-                        German(text: w.de).font(.headline).foregroundColor(w.color)
+                        German(text: w.title).font(.headline).foregroundColor(w.color)
                         Text(w.fa).foregroundColor(.primary)
                     }
                     Spacer()
@@ -245,7 +254,7 @@ struct HomeView: View {
     func tile(_ i: Int, _ group: String) -> some View {
         let list = words(inGroup: group)
         let done = list.filter { store.known.contains($0.n) }.count
-        let color = groupColors[i % groupColors.count]
+        let color = brand
         return NavigationLink {
             GroupView(group: group)
         } label: {
@@ -311,10 +320,10 @@ enum Mode: String, Identifiable, CaseIterable {
     }
     var color: Color {
         switch self {
-        case .cards: return .teal
-        case .quiz: return .indigo
-        case .listen: return .orange
-        case .article: return .pink
+        case .cards: return brand
+        case .quiz: return brand
+        case .listen: return brand
+        case .article: return brand
         }
     }
 }
@@ -374,7 +383,7 @@ struct PracticeView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     Button { session = makeSession(.cards, store.dueWords) } label: {
-                        row("arrow.clockwise", .red, "مرور امروز", "\(store.dueWords.count) لغت آماده مرور")
+                        row("arrow.clockwise", brand, "مرور امروز", "\(store.dueWords.count) لغت آماده مرور")
                     }
                     .disabled(store.dueWords.isEmpty)
                     ForEach(Mode.allCases) { m in
@@ -385,7 +394,7 @@ struct PracticeView: View {
                 }
                 .padding()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(brand.opacity(0.06))
             .navigationTitle("تمرین")
             .sheet(item: $session) { SessionView(session: $0) }
         }
@@ -402,6 +411,35 @@ struct PracticeView: View {
             Image(systemName: "chevron.forward").foregroundColor(.secondary)
         }
         .modifier(Panel())
+    }
+}
+
+struct VerbSections: View {
+    let verb: Verb
+    let persons = ["ich", "du", "er/sie/es", "wir", "ihr", "sie/Sie"]
+
+    var body: some View {
+        Section("زمان حال (Präsens)") {
+            ForEach(0..<6, id: \.self) { i in
+                if !verb.pres[i].isEmpty {
+                    line(persons[i], verb.pres[i])
+                }
+            }
+        }
+        Section("شکل‌های اصلی") {
+            line("Infinitiv", verb.inf)
+            line("Präteritum", verb.prat)
+            line("Perfekt", verb.perf)
+        }
+    }
+
+    func line(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundColor(.secondary)
+            Spacer()
+            Text(value).bold()
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -459,16 +497,19 @@ struct CardsView: View {
 
     func card(_ w: Word) -> some View {
         VStack(spacing: 18) {
-            Text(w.de).font(.largeTitle.bold()).foregroundColor(w.color)
+            Text(w.title).font(.largeTitle.bold()).foregroundColor(w.color)
             if flipped {
                 Text(w.fa).font(.title)
+                if let v = w.verb {
+                    Text(v.short).font(.subheadline).foregroundColor(brand)
+                }
                 Divider()
                 Text(w.ex).font(.title3)
                 Text(w.exfa).foregroundColor(.secondary)
             } else {
                 Text("برای دیدن معنی بزنید").foregroundColor(.secondary)
             }
-            Button { store.say(w.de) } label: {
+            Button { store.say(w.title) } label: {
                 Image(systemName: "speaker.wave.2.fill").font(.title)
             }
         }
@@ -543,7 +584,7 @@ struct QuizView: View {
             let others = Set(Book.shared.words.map { $0.fa }).subtracting([right])
             options = (Array(others.shuffled().prefix(3)) + [right]).shuffled()
         }
-        if mode == .listen { store.say(w.de) }
+        if mode == .listen { store.say(w.title) }
     }
 
     func advance() {
@@ -553,7 +594,7 @@ struct QuizView: View {
 
     func noun(_ w: Word) -> String {
         if mode == .article && picked == nil { return "___ " + String(w.de.dropFirst(4)) }
-        return w.de
+        return w.title
     }
 
     func question(_ w: Word) -> some View {
@@ -565,7 +606,7 @@ struct QuizView: View {
             }
             if mode == .article { Text(w.fa).foregroundColor(.secondary) }
             if mode != .article || picked != nil {
-                Button { store.say(w.de) } label: {
+                Button { store.say(w.title) } label: {
                     Image(systemName: "speaker.wave.2.circle.fill").font(.system(size: 44))
                 }
             }
@@ -630,14 +671,48 @@ struct ProfileView: View {
                     Button("پاک کردن پیشرفت", role: .destructive) { confirm = true }
                 }
                 Section("درباره") {
-                    Text("واژه‌نامه آلمانی – دری، رضا وفا")
-                    German(text: "rezawafa91@gmail.com")
-                    German(text: "WhatsApp: +93 76 761 5028")
+                    author
+                    contact("تماس تلفنی", "+93 76 761 5028", "phone.fill", "tel:+93767615028")
+                    contact("واتساپ", "+93 76 761 5028", "message.fill", "https://wa.me/93767615028")
+                    contact("ایمیل", "rezawafa91@gmail.com", "envelope.fill", "mailto:rezawafa91@gmail.com")
                 }
             }
             .navigationTitle("پیشرفت من")
             .confirmationDialog("همه پیشرفت پاک شود؟", isPresented: $confirm, titleVisibility: .visible) {
                 Button("پاک کن", role: .destructive) { store.reset() }
+            }
+        }
+    }
+
+    var author: some View {
+        VStack(spacing: 10) {
+            if let path = Bundle.main.path(forResource: "photo", ofType: "jpg"),
+               let image = UIImage(contentsOfFile: path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 130, height: 130)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(brand, lineWidth: 4))
+            }
+            Text("رضا وفا").font(.title2.bold())
+            Text("مؤلف واژه‌نامه آلمانی – دری").foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder func contact(_ title: String, _ value: String, _ icon: String, _ address: String) -> some View {
+        if let url = URL(string: address) {
+            Link(destination: url) {
+                HStack {
+                    Label(title, systemImage: icon)
+                    Spacer()
+                    Text(value)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
             }
         }
     }
@@ -669,7 +744,10 @@ struct WordRow: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    German(text: word.de).font(.headline).foregroundColor(word.color)
+                    German(text: word.title).font(.headline).foregroundColor(word.color)
+                    if let v = word.verb {
+                        German(text: v.short).font(.caption).foregroundColor(brand)
+                    }
                     Text(word.fa).foregroundColor(.secondary)
                 }
                 Spacer()
@@ -688,11 +766,14 @@ struct DetailView: View {
     var body: some View {
         List {
             Section {
-                German(text: word.de).font(.largeTitle.bold()).foregroundColor(word.color)
+                German(text: word.title).font(.largeTitle.bold()).foregroundColor(word.color)
                 Text(word.fa).font(.title2)
-                Button { store.say(word.de) } label: {
+                Button { store.say(word.title) } label: {
                     Label("تلفظ لغت", systemImage: "speaker.wave.2.fill")
                 }
+            }
+            if let v = word.verb {
+                VerbSections(verb: v)
             }
             Section("مثال") {
                 German(text: word.ex).font(.title3)
