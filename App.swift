@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 
 struct Word: Codable, Identifiable, Hashable {
     let n: Int
@@ -42,122 +43,611 @@ struct Book: Codable {
 }
 
 final class Store: ObservableObject {
-    @Published var known: Set<Int> { didSet { save(known, "known") } }
-    @Published var stars: Set<Int> { didSet { save(stars, "stars") } }
+    @Published var known: Set<Int> { didSet { d.set(Array(known), forKey: "known") } }
+    @Published var stars: Set<Int> { didSet { d.set(Array(stars), forKey: "stars") } }
+    @Published var boxes: [String: Int] { didSet { d.set(boxes, forKey: "boxes") } }
+    @Published var due: [String: Double] { didSet { d.set(due, forKey: "due") } }
+    @Published var streak: Int { didSet { d.set(streak, forKey: "streak") } }
+    @Published var today: Int { didSet { d.set(today, forKey: "today") } }
+    private var lastDay: Double { didSet { d.set(lastDay, forKey: "lastDay") } }
+    private let d = UserDefaults.standard
     private let voice = AVSpeechSynthesizer()
 
     init() {
-        known = Set(UserDefaults.standard.array(forKey: "known") as? [Int] ?? [])
-        stars = Set(UserDefaults.standard.array(forKey: "stars") as? [Int] ?? [])
+        let u = UserDefaults.standard
+        known = Set(u.array(forKey: "known") as? [Int] ?? [])
+        stars = Set(u.array(forKey: "stars") as? [Int] ?? [])
+        boxes = u.dictionary(forKey: "boxes") as? [String: Int] ?? [:]
+        due = u.dictionary(forKey: "due") as? [String: Double] ?? [:]
+        streak = u.integer(forKey: "streak")
+        today = u.integer(forKey: "today")
+        lastDay = u.double(forKey: "lastDay")
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        refreshDay()
     }
-    private func save(_ set: Set<Int>, _ key: String) {
-        UserDefaults.standard.set(Array(set), forKey: key)
+
+    func refreshDay() {
+        let cal = Calendar.current
+        let last = Date(timeIntervalSince1970: lastDay)
+        if !cal.isDateInToday(last) {
+            today = 0
+            if !cal.isDateInYesterday(last) { streak = 0 }
+        }
     }
+
+    func answer(_ id: Int, correct: Bool) {
+        refreshDay()
+        if !Calendar.current.isDateInToday(Date(timeIntervalSince1970: lastDay)) {
+            streak += 1
+            lastDay = Date().timeIntervalSince1970
+        }
+        today += 1
+        let key = String(id)
+        let box = correct ? min((boxes[key] ?? 0) + 1, 5) : 0
+        boxes[key] = box
+        let days: [Double] = [0, 1, 3, 7, 14, 30]
+        due[key] = Date().timeIntervalSince1970 + days[box] * 86400
+        if correct { known.insert(id) } else { known.remove(id) }
+        UINotificationFeedbackGenerator().notificationOccurred(correct ? .success : .warning)
+    }
+
+    var dueWords: [Word] {
+        let now = Date().timeIntervalSince1970
+        return Book.shared.words.filter { (due[String($0.n)] ?? .infinity) <= now }
+    }
+
+    func reset() {
+        known = []; stars = []; boxes = [:]; due = [:]; streak = 0; today = 0; lastDay = 0
+    }
+
     func toggleStar(_ id: Int) {
         if stars.contains(id) { stars.remove(id) } else { stars.insert(id) }
     }
+
     func say(_ text: String) {
         let clean = text.components(separatedBy: " -")[0]
             .components(separatedBy: " ¨")[0]
             .components(separatedBy: " (")[0]
         let speech = AVSpeechUtterance(string: clean)
         speech.voice = AVSpeechSynthesisVoice(language: "de-DE")
-        speech.rate = 0.42
+        speech.rate = UserDefaults.standard.bool(forKey: "slow") ? 0.3 : 0.45
         voice.speak(speech)
     }
 }
 
-let brand = Color(red: 0.07, green: 0.36, blue: 0.42)
+let brand = Color(red: 0.07, green: 0.42, blue: 0.48)
+let brandGradient = LinearGradient(colors: [Color(red: 0.05, green: 0.30, blue: 0.42), Color(red: 0.08, green: 0.55, blue: 0.52)], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+let groupIcons = ["person.2.fill", "heart.fill", "tshirt.fill", "fork.knife", "house.fill", "clock.fill", "book.fill", "briefcase.fill", "cart.fill", "tram.fill", "leaf.fill", "paintpalette.fill", "gamecontroller.fill", "figure.walk", "textformat.abc"]
+let groupColors: [Color] = [.pink, .red, .purple, .orange, .brown, .indigo, .blue, .gray, .green, .teal, .mint, .pink, .purple, .orange, .cyan]
 
 @main
 struct WortApp: App {
     @StateObject private var store = Store()
+    @AppStorage("theme") private var theme = 0
+    @Environment(\.scenePhase) private var phase
+
     var body: some Scene {
         WindowGroup {
             TabView {
-                HomeView().tabItem { Label("دسته‌ها", systemImage: "square.grid.2x2") }
+                HomeView().tabItem { Label("خانه", systemImage: "house.fill") }
                 SearchView().tabItem { Label("جستجو", systemImage: "magnifyingglass") }
-                ReviewView().tabItem { Label("مرور من", systemImage: "star") }
+                PracticeView().tabItem { Label("تمرین", systemImage: "bolt.fill") }
+                ProfileView().tabItem { Label("پیشرفت", systemImage: "chart.bar.fill") }
             }
             .environmentObject(store)
             .environment(\.layoutDirection, .rightToLeft)
             .tint(brand)
+            .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
+            .onChange(of: phase) { _ in store.refreshDay() }
         }
+    }
+}
+
+func words(inGroup group: String) -> [Word] {
+    let cats = Book.shared.categories
+    return Book.shared.words.filter { cats[$0.c].group == group }
+}
+
+struct Panel: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+    }
+}
+
+struct IconBadge: View {
+    let name: String
+    let color: Color
+    var body: some View {
+        Image(systemName: name)
+            .font(.title3)
+            .foregroundColor(.white)
+            .frame(width: 46, height: 46)
+            .background(color.gradient)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
-    let book = Book.shared
+    let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
     var body: some View {
         NavigationStack {
-            List {
-                Section { header }
-                ForEach(book.groups, id: \.self) { group in
-                    Section(group) {
-                        ForEach(indices(group), id: \.self) { i in row(i) }
+            ScrollView {
+                VStack(spacing: 18) {
+                    hero
+                    wordOfDay
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(Array(Book.shared.groups.enumerated()), id: \.element) { i, group in
+                            tile(i, group)
+                        }
                     }
                 }
+                .padding()
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("واژه‌نامه A1")
         }
     }
 
-    var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(store.known.count) از \(book.words.count) لغت یاد گرفته شده")
-                .font(.headline)
-            ProgressView(value: Double(store.known.count), total: Double(max(book.words.count, 1)))
-                .tint(.white)
-            Text("رضا وفا").font(.footnote).opacity(0.8)
+    var hero: some View {
+        let total = max(Book.shared.words.count, 1)
+        let part = Double(store.known.count) / Double(total)
+        return HStack(spacing: 18) {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.25), lineWidth: 10)
+                Circle().trim(from: 0, to: part)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(Int(part * 100))٪").font(.headline)
+            }
+            .frame(width: 86, height: 86)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(store.known.count) از \(total) لغت").font(.title3.bold())
+                Label("\(store.streak) روز پیاپی", systemImage: "flame.fill")
+                Label("امروز \(store.today) تمرین", systemImage: "checkmark.seal.fill")
+            }
+            Spacer()
         }
         .foregroundColor(.white)
-        .padding(.vertical, 8)
-        .listRowBackground(brand)
+        .padding(20)
+        .background(brandGradient)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    func indices(_ group: String) -> [Int] {
-        book.categories.indices.filter { book.categories[$0].group == group }
-    }
-
-    func row(_ i: Int) -> some View {
-        let words = book.words.filter { $0.c == i }
-        let done = words.filter { store.known.contains($0.n) }.count
-        return NavigationLink {
-            WordList(title: book.categories[i].fa, words: words)
-        } label: {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(book.categories[i].fa)
-                    Text(book.categories[i].de).font(.caption).foregroundColor(.secondary)
+    @ViewBuilder var wordOfDay: some View {
+        let all = Book.shared.words
+        if !all.isEmpty {
+            let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+            let w = all[(day * 37) % all.count]
+            NavigationLink {
+                DetailView(word: w)
+            } label: {
+                HStack(spacing: 14) {
+                    IconBadge(name: "sun.max.fill", color: .yellow)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("لغت امروز").font(.caption).foregroundColor(.secondary)
+                        German(text: w.de).font(.headline).foregroundColor(w.color)
+                        Text(w.fa).foregroundColor(.primary)
+                    }
+                    Spacer()
                 }
-                Spacer()
-                Text("\(done)/\(words.count)").font(.caption).foregroundColor(.secondary)
+                .modifier(Panel())
             }
         }
+    }
+
+    func tile(_ i: Int, _ group: String) -> some View {
+        let list = words(inGroup: group)
+        let done = list.filter { store.known.contains($0.n) }.count
+        let color = groupColors[i % groupColors.count]
+        return NavigationLink {
+            GroupView(group: group)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                IconBadge(name: groupIcons[i % groupIcons.count], color: color)
+                Text(group)
+                    .font(.subheadline.bold())
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+                ProgressView(value: Double(done), total: Double(max(list.count, 1))).tint(color)
+                Text("\(done) از \(list.count)").font(.caption).foregroundColor(.secondary)
+            }
+            .modifier(Panel())
+        }
+    }
+}
+
+struct GroupView: View {
+    let group: String
+    var body: some View {
+        let cats = Book.shared.categories
+        let ids = cats.indices.filter { cats[$0].group == group }
+        return List {
+            NavigationLink {
+                WordList(title: group, words: words(inGroup: group))
+            } label: {
+                Label("همه لغات این بخش", systemImage: "square.stack.3d.up.fill")
+            }
+            ForEach(ids, id: \.self) { i in
+                NavigationLink {
+                    WordList(title: cats[i].fa, words: Book.shared.words.filter { $0.c == i })
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(cats[i].fa)
+                        Text(cats[i].de).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle(group)
+    }
+}
+
+enum Mode: String, Identifiable, CaseIterable {
+    case cards, quiz, listen, article
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .cards: return "فلش‌کارت"
+        case .quiz: return "کوییز معنی"
+        case .listen: return "شنیدن و انتخاب"
+        case .article: return "der، die یا das؟"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .cards: return "rectangle.on.rectangle.angled"
+        case .quiz: return "questionmark.circle.fill"
+        case .listen: return "ear.fill"
+        case .article: return "textformat"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .cards: return .teal
+        case .quiz: return .indigo
+        case .listen: return .orange
+        case .article: return .pink
+        }
+    }
+}
+
+struct Session: Identifiable {
+    let id = UUID()
+    let mode: Mode
+    let deck: [Word]
+}
+
+func makeSession(_ mode: Mode, _ pool: [Word], limit: Int = 20) -> Session {
+    var list = pool
+    if mode == .article { list = list.filter { $0.color != .primary } }
+    return Session(mode: mode, deck: Array(list.shuffled().prefix(limit)))
+}
+
+struct SessionView: View {
+    let session: Session
+    var body: some View {
+        Group {
+            if session.mode == .cards { CardsView(deck: session.deck) }
+            else { QuizView(mode: session.mode, deck: session.deck) }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
     }
 }
 
 struct WordList: View {
     let title: String
     let words: [Word]
-    @State private var cards = false
+    @State private var session: Session?
 
     var body: some View {
         List(words) { WordRow(word: $0) }
             .navigationTitle(title)
             .toolbar {
-                Button { cards = true } label: {
-                    Label("فلش‌کارت", systemImage: "rectangle.on.rectangle.angled")
+                Menu {
+                    ForEach(Mode.allCases) { m in
+                        Button { session = makeSession(m, words) } label: {
+                            Label(m.title, systemImage: m.icon)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "play.circle.fill").font(.title2)
                 }
-                .disabled(words.isEmpty)
             }
-            .sheet(isPresented: $cards) {
-                CardsView(deck: words.shuffled())
-                    .environment(\.layoutDirection, .rightToLeft)
+            .sheet(item: $session) { SessionView(session: $0) }
+    }
+}
+
+struct PracticeView: View {
+    @EnvironmentObject var store: Store
+    @State private var session: Session?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Button { session = makeSession(.cards, store.dueWords) } label: {
+                        row("arrow.clockwise", .red, "مرور امروز", "\(store.dueWords.count) لغت آماده مرور")
+                    }
+                    .disabled(store.dueWords.isEmpty)
+                    ForEach(Mode.allCases) { m in
+                        Button { session = makeSession(m, Book.shared.words) } label: {
+                            row(m.icon, m.color, m.title, "۲۰ سوال تصادفی")
+                        }
+                    }
+                }
+                .padding()
             }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("تمرین")
+            .sheet(item: $session) { SessionView(session: $0) }
+        }
+    }
+
+    func row(_ icon: String, _ color: Color, _ title: String, _ note: String) -> some View {
+        HStack(spacing: 14) {
+            IconBadge(name: icon, color: color)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundColor(.primary)
+                Text(note).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.forward").foregroundColor(.secondary)
+        }
+        .modifier(Panel())
+    }
+}
+
+struct CardsView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let deck: [Word]
+    @State private var i = 0
+    @State private var flipped = false
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title) }
+                ProgressView(value: Double(i), total: Double(max(deck.count, 1)))
+            }
+            if i < deck.count {
+                card(deck[i])
+                    .offset(x: drag)
+                    .rotationEffect(.degrees(Double(drag) / 25))
+                    .gesture(swipe)
+                HStack(spacing: 12) {
+                    button("هنوز نه", "xmark", .orange) { next(false) }
+                    button("یاد دارم", "checkmark", brand) { next(true) }
+                }
+            } else {
+                Spacer()
+                Image(systemName: "star.circle.fill").font(.system(size: 80)).foregroundColor(.yellow)
+                Text("تمام شد!").font(.largeTitle.bold())
+                Button("بستن") { dismiss() }.buttonStyle(.borderedProminent)
+                Spacer()
+            }
+        }
+        .padding()
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    var swipe: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { drag = $0.translation.width }
+            .onEnded { value in
+                let x = value.translation.width
+                if abs(x) > 100 { next(x > 0) }
+                withAnimation { drag = 0 }
+            }
+    }
+
+    func next(_ correct: Bool) {
+        guard i < deck.count else { return }
+        store.answer(deck[i].n, correct: correct)
+        flipped = false
+        i += 1
+    }
+
+    func card(_ w: Word) -> some View {
+        VStack(spacing: 18) {
+            Text(w.de).font(.largeTitle.bold()).foregroundColor(w.color)
+            if flipped {
+                Text(w.fa).font(.title)
+                Divider()
+                Text(w.ex).font(.title3)
+                Text(w.exfa).foregroundColor(.secondary)
+            } else {
+                Text("برای دیدن معنی بزنید").foregroundColor(.secondary)
+            }
+            Button { store.say(w.de) } label: {
+                Image(systemName: "speaker.wave.2.fill").font(.title)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(Panel())
+        .onTapGesture { withAnimation(.spring()) { flipped.toggle() } }
+    }
+
+    func button(_ title: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(color)
+                .foregroundColor(.white)
+                .clipShape(Capsule())
+        }
+    }
+}
+
+struct QuizView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let mode: Mode
+    let deck: [Word]
+    @State private var i = 0
+    @State private var score = 0
+    @State private var options: [String] = []
+    @State private var picked: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title) }
+                ProgressView(value: Double(i), total: Double(max(deck.count, 1)))
+            }
+            if i < deck.count {
+                question(deck[i])
+                ForEach(options, id: \.self) { option in
+                    choice(option, deck[i])
+                }
+                Button(i + 1 == deck.count ? "دیدن نتیجه" : "بعدی") { advance() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(picked == nil)
+            } else {
+                Spacer()
+                Image(systemName: "trophy.fill").font(.system(size: 80)).foregroundColor(.yellow)
+                Text("\(score) از \(deck.count) درست").font(.largeTitle.bold())
+                Button("بستن") { dismiss() }.buttonStyle(.borderedProminent)
+                Spacer()
+            }
+        }
+        .padding()
+        .onAppear { prepare() }
+    }
+
+    func correct(_ w: Word) -> String {
+        if mode == .article { return String(w.de.prefix(3)) }
+        return w.fa
+    }
+
+    func prepare() {
+        guard i < deck.count else { return }
+        let w = deck[i]
+        picked = nil
+        if mode == .article {
+            options = ["der", "die", "das"]
+        } else {
+            let right = correct(w)
+            let others = Set(Book.shared.words.map { $0.fa }).subtracting([right])
+            options = (Array(others.shuffled().prefix(3)) + [right]).shuffled()
+        }
+        if mode == .listen { store.say(w.de) }
+    }
+
+    func advance() {
+        i += 1
+        prepare()
+    }
+
+    func noun(_ w: Word) -> String {
+        if mode == .article && picked == nil { return "___ " + String(w.de.dropFirst(4)) }
+        return w.de
+    }
+
+    func question(_ w: Word) -> some View {
+        VStack(spacing: 14) {
+            if mode == .listen && picked == nil {
+                Text("بشنوید و معنی درست را انتخاب کنید").foregroundColor(.secondary)
+            } else {
+                German(text: noun(w)).font(.title.bold())
+            }
+            if mode == .article { Text(w.fa).foregroundColor(.secondary) }
+            if mode != .article || picked != nil {
+                Button { store.say(w.de) } label: {
+                    Image(systemName: "speaker.wave.2.circle.fill").font(.system(size: 44))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(Panel())
+    }
+
+    func choice(_ option: String, _ w: Word) -> some View {
+        let isRight = option == correct(w)
+        var color = Color.gray.opacity(0.15)
+        if picked != nil && isRight { color = Color.green.opacity(0.35) }
+        if picked == option && !isRight { color = Color.red.opacity(0.35) }
+        return Button {
+            guard picked == nil else { return }
+            picked = option
+            if isRight { score += 1 }
+            store.answer(w.n, correct: isRight)
+        } label: {
+            Text(option)
+                .font(.headline)
+                .foregroundColor(.primary)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(color)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+}
+
+struct ProfileView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("theme") private var theme = 0
+    @AppStorage("slow") private var slow = false
+    @State private var confirm = false
+
+    var body: some View {
+        let all = Book.shared.words
+        let starred = all.filter { store.stars.contains($0.n) }
+        let weak = all.filter { store.boxes[String($0.n)] == 0 }
+        return NavigationStack {
+            List {
+                Section("آمار") {
+                    stat("یاد گرفته", "checkmark.circle.fill", store.known.count)
+                    stat("روز پیاپی", "flame.fill", store.streak)
+                    stat("تمرین امروز", "calendar", store.today)
+                }
+                Section("لیست‌های من") {
+                    NavigationLink {
+                        WordList(title: "نشانی‌شده‌ها", words: starred)
+                    } label: { stat("نشانی‌شده‌ها", "star.fill", starred.count) }
+                    NavigationLink {
+                        WordList(title: "لغات دشوار", words: weak)
+                    } label: { stat("لغات دشوار", "exclamationmark.triangle.fill", weak.count) }
+                }
+                Section("تنظیمات") {
+                    Picker("ظاهر", selection: $theme) {
+                        Text("خودکار").tag(0)
+                        Text("روشن").tag(1)
+                        Text("تاریک").tag(2)
+                    }
+                    Toggle("تلفظ آهسته", isOn: $slow)
+                    Button("پاک کردن پیشرفت", role: .destructive) { confirm = true }
+                }
+                Section("درباره") {
+                    Text("واژه‌نامه آلمانی – دری، رضا وفا")
+                    German(text: "rezawafa91@gmail.com")
+                    German(text: "WhatsApp: +93 76 761 5028")
+                }
+            }
+            .navigationTitle("پیشرفت من")
+            .confirmationDialog("همه پیشرفت پاک شود؟", isPresented: $confirm, titleVisibility: .visible) {
+                Button("پاک کن", role: .destructive) { store.reset() }
+            }
+        }
+    }
+
+    func stat(_ title: String, _ icon: String, _ value: Int) -> some View {
+        HStack {
+            Label(title, systemImage: icon)
+            Spacer()
+            Text("\(value)").foregroundColor(.secondary)
+        }
     }
 }
 
@@ -223,78 +713,6 @@ struct DetailView: View {
     }
 }
 
-struct CardsView: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-    let deck: [Word]
-    @State private var i = 0
-    @State private var flipped = false
-
-    var body: some View {
-        VStack(spacing: 20) {
-            HStack {
-                Button("بستن") { dismiss() }
-                Spacer()
-                Text("\(min(i + 1, deck.count)) / \(deck.count)").foregroundColor(.secondary)
-            }
-            if i < deck.count {
-                card(deck[i])
-                HStack(spacing: 12) {
-                    answer("هنوز نه", .orange) { store.known.remove(deck[i].n) }
-                    answer("یاد دارم", brand) { store.known.insert(deck[i].n) }
-                }
-            } else {
-                Spacer()
-                Text("تمام شد!").font(.largeTitle.bold())
-                Button("دوباره") { i = 0; flipped = false }
-                    .buttonStyle(.borderedProminent)
-                Spacer()
-            }
-        }
-        .padding()
-    }
-
-    func card(_ w: Word) -> some View {
-        VStack(spacing: 18) {
-            German(text: w.de)
-                .font(.largeTitle.bold())
-                .foregroundColor(w.color)
-            if flipped {
-                Text(w.fa).font(.title)
-                Divider()
-                German(text: w.ex).font(.title3)
-                Text(w.exfa).foregroundColor(.secondary)
-            } else {
-                Text("برای دیدن معنی بزنید").foregroundColor(.secondary)
-            }
-            Button { store.say(w.de) } label: {
-                Image(systemName: "speaker.wave.2.fill").font(.title2)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.gray.opacity(0.12))
-        .cornerRadius(28)
-        .onTapGesture { withAnimation { flipped.toggle() } }
-    }
-
-    func answer(_ title: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            flipped = false
-            i += 1
-        } label: {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(color)
-                .foregroundColor(.white)
-                .cornerRadius(16)
-        }
-    }
-}
-
 struct SearchView: View {
     @State private var query = ""
 
@@ -322,27 +740,3 @@ struct SearchView: View {
     }
 }
 
-struct ReviewView: View {
-    @EnvironmentObject var store: Store
-
-    var body: some View {
-        let starred = Book.shared.words.filter { store.stars.contains($0.n) }
-        let unknown = Book.shared.words.filter { !store.known.contains($0.n) }
-        return NavigationStack {
-            List {
-                NavigationLink("نشانی‌شده‌ها (\(starred.count))") {
-                    WordList(title: "نشانی‌شده‌ها", words: starred)
-                }
-                NavigationLink("۲۰ لغت تصادفی برای امروز") {
-                    Daily(words: Array(unknown.shuffled().prefix(20)))
-                }
-            }
-            .navigationTitle("مرور من")
-        }
-    }
-}
-
-struct Daily: View {
-    @State var words: [Word]
-    var body: some View { WordList(title: "تمرین امروز", words: words) }
-}
