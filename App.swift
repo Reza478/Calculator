@@ -30,6 +30,7 @@ struct Word: Codable, Identifiable, Hashable {
     let sup: String?
     let lv: Int
     let pos: String
+    let kasus: String?
     var title: String { verb?.inf ?? de }
     var id: Int { n }
     var color: Color {
@@ -241,7 +242,7 @@ struct HomeView: View {
                 .padding()
             }
             .background(canvas.ignoresSafeArea())
-            .navigationTitle("واژه‌نامه رضا وفا")
+            .navigationTitle("Einfach Deutsch")
         }
     }
 
@@ -818,7 +819,7 @@ struct Tags: View {
         HStack(spacing: 6) {
             tag(levels[word.lv], levelColors[word.lv])
             tag(word.pos, .gray)
-            if let k = word.verb?.kasus, !k.isEmpty {
+            if let k = word.verb?.kasus ?? word.kasus, !k.isEmpty {
                 tag(short(k), .teal)
             }
         }
@@ -1542,45 +1543,103 @@ struct ClockGame: View {
     @State private var options: [String] = []
     @State private var picked: String?
     @State private var score = 0
+    @State private var round = 1
+    @State private var mode = 0
+    @EnvironmentObject var store: Store
+    private let total = 10
+    var answer: String { timeText(h, m) }
+
     var body: some View {
-        VStack(spacing: 14) {
-            Text("ساعت چند است؟  امتیاز: \(score)").font(.headline)
-            ZStack {
-                Circle().stroke(brand, lineWidth: 8)
-                ForEach(0..<12, id: \.self) { i in
-                    Capsule().frame(width: 3, height: 10).offset(y: -85).rotationEffect(.degrees(Double(i) * 30))
+        ScrollView {
+            VStack(spacing: 16) {
+                Picker("درجه", selection: $mode) {
+                    Text("آسان").tag(0); Text("متوسط").tag(1); Text("سخت").tag(2)
                 }
-                hand(55, 7, Double(h % 12) * 30 + Double(m) / 2)
-                hand(78, 4, Double(m) * 6)
-                Circle().frame(width: 12, height: 12)
-            }
-            .frame(width: 200, height: 200)
-            .environment(\.layoutDirection, .leftToRight)
-            ForEach(options, id: \.self) { o in
-                Button {
-                    if picked == nil { picked = o; if o == timeText(h, m) { score += 1 } }
-                } label: {
-                    Text(o).frame(maxWidth: .infinity)
+                .pickerStyle(.segmented)
+                HStack {
+                    Text("سؤال \(round) از \(total)")
+                    Spacer()
+                    Label("\(score)", systemImage: "star.fill").foregroundColor(.orange)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(picked == nil ? brand : o == timeText(h, m) ? .green : o == picked ? .red : .gray)
+                .font(.headline)
+                ProgressView(value: Double(round), total: Double(total))
+                dial.padding(20).background(brandGradient).clipShape(RoundedRectangle(cornerRadius: 28))
+                Text("Wie spät ist es?").font(.title2.bold())
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(options, id: \.self) { o in
+                        Button { choose(o) } label: {
+                            Text(o).font(.subheadline.bold()).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, minHeight: 60).padding(.horizontal, 6)
+                                .background(color(o).opacity(picked == nil ? 0.12 : 0.25))
+                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(color(o), lineWidth: 2))
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                if picked != nil {
+                    Text(picked == answer ? "آفرین! درست است ✅" : "درست: \(answer)").font(.headline)
+                    Button { store.say(answer) } label: { Label("تلفظ", systemImage: "speaker.wave.2.fill") }
+                    if round == total { Text("نتیجه: \(score) از \(total)").font(.title3.bold()) }
+                    Button(round == total ? "بازی دوباره" : "سؤال بعدی") { next() }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
             }
-            Button("بعدی") { load() }.disabled(picked == nil)
-            Spacer()
+            .padding()
         }
-        .padding()
+        .background(canvas.ignoresSafeArea())
         .navigationTitle("بازی ساعت")
-        .onAppear { load() }
+        .onAppear { if options.isEmpty { load() } }
+        .onChange(of: mode) { _ in restart() }
     }
-    func hand(_ length: CGFloat, _ width: CGFloat, _ angle: Double) -> some View {
-        Capsule().frame(width: width, height: length).offset(y: -length / 2).rotationEffect(.degrees(angle))
+
+    var dial: some View {
+        ZStack {
+            Circle().fill(Color.white).shadow(radius: 8)
+            ForEach(0..<60, id: \.self) { i in
+                Capsule().fill(Color.black.opacity(i % 5 == 0 ? 0.7 : 0.25))
+                    .frame(width: i % 5 == 0 ? 3 : 1, height: i % 5 == 0 ? 10 : 5)
+                    .offset(y: -110).rotationEffect(.degrees(Double(i) * 6))
+            }
+            ForEach(1...12, id: \.self) { n in
+                let a = Double(n) * .pi / 6
+                Text("\(n)").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(.black)
+                    .offset(x: CGFloat(sin(a)) * 88, y: CGFloat(-cos(a)) * 88)
+            }
+            hand(55, 8, Double(h % 12) * 30 + Double(m) / 2, .black)
+            hand(82, 5, Double(m) * 6, brand)
+            Circle().fill(brand).frame(width: 14, height: 14)
+        }
+        .frame(width: 240, height: 240)
+        .environment(\.layoutDirection, .leftToRight)
     }
+    func hand(_ length: CGFloat, _ width: CGFloat, _ angle: Double, _ color: Color) -> some View {
+        Capsule().fill(color).frame(width: width, height: length).offset(y: -length / 2).rotationEffect(.degrees(angle))
+    }
+    func color(_ o: String) -> Color {
+        guard let p = picked else { return brand }
+        return o == answer ? .green : o == p ? .red : .gray
+    }
+    func choose(_ o: String) {
+        guard picked == nil else { return }
+        picked = o
+        if o == answer { score += 1 }
+        UINotificationFeedbackGenerator().notificationOccurred(o == answer ? .success : .error)
+    }
+    func randomTime() -> (Int, Int) {
+        let minutes = mode == 0 ? [0, 30] : mode == 1 ? [0, 15, 30, 45] : Array(stride(from: 0, to: 60, by: 5))
+        return (Int.random(in: 1...12), minutes.randomElement() ?? 0)
+    }
+    func next() {
+        if round == total { restart() } else { round += 1; load() }
+    }
+    func restart() { round = 1; score = 0; load() }
     func load() {
         picked = nil
-        h = Int.random(in: 1...12)
-        m = Int.random(in: 0..<12) * 5
+        (h, m) = randomTime()
         var set: Set<String> = [timeText(h, m)]
-        while set.count < 4 { set.insert(timeText(Int.random(in: 1...12), Int.random(in: 0..<12) * 5)) }
+        while set.count < 4 { let t = randomTime(); set.insert(timeText(t.0, t.1)) }
         options = set.shuffled()
     }
 }
@@ -1590,17 +1649,16 @@ struct GrammarView: View {
         NavigationStack {
             List {
                 Section("گرامر را گام به گام بیاموزید") {
-                    NavigationLink { PrepView() } label: { label("حروف اضافه", "Präpositionen", "arrow.left.arrow.right", .indigo) }
-                    NavigationLink { VerbList(irregular: false) } label: { label("صرف فعل‌ها", "Konjugation", "arrow.triangle.branch", .blue) }
+                    NavigationLink { PrepView().lesson(prepLesson) } label: { label("حروف اضافه", "Präpositionen", "arrow.left.arrow.right", .indigo) }
+                    NavigationLink { VerbList(irregular: false).lesson(konjLesson) } label: { label("صرف فعل‌ها", "Konjugation", "arrow.triangle.branch", .blue) }
                     NavigationLink {
-                        InfoView(title: "زمان گذشته", intro: "Perfekt بیشتر در گفتار استفاده می‌شود: haben یا sein در جای دوم و Partizip II در آخر. sein برای حرکت و تغییر حالت است.\n\nPräteritum بیشتر در نوشتار و داستان است؛ اما war، hatte و فعل‌های مدال در گفتار هم رایج‌اند.",
-                                 text: "Ich habe Brot gekauft.|Perfekt: نان خریدم.\nIch kaufte Brot.|Präteritum: نان خریدم.\nEr ist nach Kabul gefahren.|Perfekt: او به کابل رفت.\nEr fuhr nach Kabul.|Präteritum: او به کابل رفت.\nWir waren zu Hause.|ما در خانه بودیم.\nIch hatte keine Zeit.|وقت نداشتم.")
+                        LessonView(title: "زمان گذشته", text: pastLesson)
                     } label: { label("زمان گذشته", "Perfekt & Präteritum", "clock.fill", .purple) }
-                    NavigationLink { PronounView() } label: { label("ضمایر", "Pronomen", "person.fill", .teal) }
-                    NavigationLink { AdjView() } label: { label("صفت‌ها", "Adjektivdeklination", "paintpalette.fill", .orange) }
-                    NavigationLink { Builder() } label: { label("جمله‌ساز", "Satzbauer", "hammer.fill", .pink) }
-                    NavigationLink { TipsView() } label: { label("نکات گرامری", "Grammatik-Tipps", "lightbulb.fill", .yellow) }
-                    NavigationLink { VerbList(irregular: true) } label: { label("فعل‌های بی‌قاعده", "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
+                    NavigationLink { PronounView().lesson(pronLesson) } label: { label("ضمایر", "Pronomen", "person.fill", .teal) }
+                    NavigationLink { AdjView().lesson(adjLesson) } label: { label("صفت‌ها", "Adjektivdeklination", "paintpalette.fill", .orange) }
+                    NavigationLink { Builder().lesson(satzLesson) } label: { label("جمله‌ساز", "Satzbauer", "hammer.fill", .pink) }
+                    NavigationLink { TipsView().lesson(tipLesson) } label: { label("نکات گرامری", "Grammatik-Tipps", "lightbulb.fill", .yellow) }
+                    NavigationLink { VerbList(irregular: true).lesson(irrLesson) } label: { label("فعل‌های بی‌قاعده", "Unregelmäßige Verben", "list.clipboard.fill", .brown) }
                 }
                 Section("بخش‌های ویژه") {
                     NavigationLink { SayList(title: "اصطلاحات روزمره", intro: "", text: idiomText, color: .orange) } label: { label("اصطلاحات روزمره", "Redewendungen", "bubble.left.and.bubble.right.fill", .orange) }
@@ -1651,3 +1709,198 @@ struct Achievements: View {
         }
     }
 }
+
+// MARK: - درس‌های مفصل گرامر
+struct LessonView: View {
+    let title: String
+    let text: String
+    var body: some View {
+        List {
+            ForEach(Array(text.components(separatedBy: "\n#").enumerated()), id: \.offset) { _, block in
+                let lines = block.split(separator: "\n").map(String.init)
+                Section(String((lines.first ?? "").drop { $0 == "#" || $0 == " " })) {
+                    ForEach(Array(lines.dropFirst().enumerated()), id: \.offset) { _, line in
+                        let p = line.split(separator: "|").map(String.init)
+                        if p.count == 2 {
+                            VStack(alignment: .leading, spacing: 4) {
+                                German(text: p[0]).font(.headline)
+                                Text(p[1]).foregroundColor(.secondary)
+                            }
+                        } else {
+                            Text(line)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(title)
+    }
+}
+
+extension View {
+    func lesson(_ text: String) -> some View {
+        toolbar {
+            NavigationLink("شرح کامل") { LessonView(title: "شرح کامل", text: text) }
+        }
+    }
+}
+
+let prepLesson = """
+# همیشه با Akkusativ
+durch, für, gegen, ohne, um, bis, entlang (بعد از اسم)
+Das Geschenk ist für meinen Bruder.|تحفه برای برادرم است.
+Wir gehen durch den Park.|ما از میان پارک می‌رویم.
+# همیشه با Dativ
+aus, bei, mit, nach, seit, von, zu, gegenüber, ab
+Ich fahre mit dem Bus.|من با بس می‌روم.
+Seit einem Jahr lerne ich Deutsch.|از یک سال به این‌سو آلمانی می‌آموزم.
+# دوگانه (Wechselpräpositionen)
+an, auf, hinter, in, neben, über, unter, vor, zwischen
+سؤال wohin? (حرکت به سوی جای) Akkusativ و سؤال wo? (موقعیت) Dativ می‌خواهد.
+Ich lege das Buch auf den Tisch.|کتاب را روی میز می‌گذارم.
+Das Buch liegt auf dem Tisch.|کتاب روی میز است.
+# با Genitiv
+während, wegen, trotz, statt, innerhalb, außerhalb
+Trotz des Regens gehen wir.|با وجود باران می‌رویم.
+# ادغام‌ها
+in dem = im، an dem = am، zu der = zur، zu dem = zum، in das = ins، bei dem = beim
+"""
+
+let konjLesson = """
+# پسوندهای زمان حال
+ich -e، du -st، er/sie/es -t، wir -en، ihr -t، sie/Sie -en
+ich lerne, du lernst, er lernt|من می‌آموزم، تو می‌آموزی، او می‌آموزد
+اگر ریشه به t یا d ختم شود، یک e اضافه می‌شود.
+du arbeitest, er findet|تو کار می‌کنی، او می‌یابد
+# تغییر حرف صدادار (du و er)
+du fährst, er fährt|a به ä
+du sprichst, er spricht|e به i
+du liest, er liest|e به ie
+# فعل‌های جداشدنی
+پیشوند جداشدنی در جملهٔ ساده به آخر می‌رود.
+Ich stehe um sechs Uhr auf.|ساعت شش برمی‌خیزم.
+پیشوندهای be, emp, ent, er, ge, ver, zer هرگز جدا نمی‌شوند.
+# فعل‌های مدال
+Ich kann gut kochen.|خوب آشپزی کرده می‌توانم.
+Du musst heute lernen.|امروز باید درس بخوانی.
+# امر
+Komm! Kommt! Kommen Sie!|بیا! بیایید! تشریف بیاورید!
+# آینده
+Ich werde morgen arbeiten.|فردا کار خواهم کرد.
+"""
+
+let pastLesson = """
+# Perfekt
+بیشتر در گفتار: haben یا sein در جای دوم و Partizip II در آخر.
+Ich habe Brot gekauft.|نان خریدم.
+Er ist nach Kabul gefahren.|او به کابل رفت.
+sein برای حرکت به جای دیگر، تغییر حالت و فعل‌های sein و bleiben است.
+# ساختن Partizip II
+gemacht, gearbeitet|باقاعده: ge + ریشه + t
+gefahren, gesehen|بی‌قاعده: ge + ریشه + en
+aufgestanden, eingekauft|جداشدنی: ge بعد از پیشوند
+besucht, studiert|جدانشدنی و ختم به ieren: بدون ge
+# Präteritum
+بیشتر در نوشتار؛ war, hatte و فعل‌های مدال در گفتار هم رایج‌اند.
+ich machte, du machtest, er machte|باقاعده
+ich ging, du gingst, er ging|بی‌قاعده
+Wir waren zu Hause.|ما در خانه بودیم.
+Ich hatte keine Zeit.|وقت نداشتم.
+# Plusquamperfekt
+کاری که پیش از یک کار گذشتهٔ دیگر انجام شده بود.
+Als er ankam, war ich schon gegangen.|وقتی رسید، من رفته بودم.
+"""
+
+let pronLesson = """
+# شخصی: Nominativ، Akkusativ، Dativ
+ich, mich, mir|من
+du, dich, dir|تو
+er, ihn, ihm|او (مذکر)
+sie, sie, ihr|او (مؤنث)
+es, es, ihm|آن
+wir, uns, uns|ما
+ihr, euch, euch|شما
+sie / Sie, sie / Sie, ihnen / Ihnen|آنها / شما (رسمی)
+# ملکی
+mein, dein, sein, ihr, unser, euer, ihr, Ihr|پسوندشان مانند ein تغییر می‌کند
+Das ist meine Schwester.|این خواهرم است.
+# انعکاسی
+mich, dich, sich, uns, euch, sich|ضمایر انعکاسی در Akkusativ
+Ich wasche mir die Hände.|دست‌هایم را می‌شویم.
+# موصولی
+Der Mann, der dort steht, ist mein Lehrer.|مردی که آنجا ایستاده، معلم من است.
+Die Frau, der ich helfe, ist alt.|زنی که کمکش می‌کنم، پیر است.
+"""
+
+let adjLesson = """
+# بعد از der, die, das
+در Nominativ مفرد و Akkusativ مؤنث و خنثی e؛ در دیگر حالت‌ها en.
+der gute Mann, den guten Mann, dem guten Mann|مذکر: N, A, D
+die gute Frau, der guten Frau|مؤنث: N/A, D
+das gute Kind, dem guten Kind|خنثی: N/A, D
+die guten Kinder|جمع
+# بعد از ein, kein, mein
+ein guter Mann, ein gutes Kind, eine gute Frau|Nominativ
+einen guten Mann|Akkusativ مذکر
+einem guten Mann, einer guten Frau|Dativ
+# بدون حرف تعریف
+guter Wein, gute Milch, gutes Brot|صفت نشانهٔ جنس را می‌گیرد
+mit gutem Wein, mit guter Milch|Dativ
+# بدون پسوند
+Das Kind ist gut.|صفت بعد از sein صرف نمی‌شود.
+# مقایسه
+Er ist größer als ich.|او از من قدبلندتر است.
+Sie ist so groß wie ich.|او هم‌قد من است.
+"""
+
+let satzLesson = """
+# جملهٔ اصلی: فعل در جای دوم
+Heute lerne ich Deutsch.|امروز آلمانی می‌آموزم.
+# سؤال
+Kommst du morgen?|فردا می‌آیی؟
+Wann kommst du?|چه وقت می‌آیی؟
+# ترتیب قیدها
+زمان، سبب، طرز، مکان (TeKaMoLo)
+Ich fahre heute wegen der Arbeit mit dem Zug nach Berlin.|امروز به خاطر کار با قطار به برلین می‌روم.
+# بعد از und, aber, oder, denn, sondern
+ترتیب کلمات تغییر نمی‌کند.
+Ich bleibe, denn ich bin krank.|می‌مانم، چون مریض استم.
+# جملهٔ فرعی: فعل در آخر
+weil, dass, wenn, als, ob, obwohl, damit, bevor, nachdem
+Ich bleibe, weil ich krank bin.|می‌مانم، چون مریض استم.
+Wenn es regnet, bleibe ich hier.|اگر باران ببارد، اینجا می‌مانم.
+# منفی ساختن
+Ich habe kein Auto.|موتر ندارم.
+Ich komme heute nicht.|امروز نمی‌آیم.
+"""
+
+let tipLesson = """
+# شناختن جنس اسم
+-ung, -heit, -keit, -schaft, -ion, -tät|معمولاً die
+-chen, -lein|همیشه das
+-er (شخص مذکر), -ling, -ismus|معمولاً der
+روزها، ماه‌ها و فصل‌ها der استند.
+# حالت‌ها
+Nominativ: wer? was?|فاعل
+Akkusativ: wen? was?|مفعول مستقیم
+Dativ: wem?|گیرنده
+Genitiv: wessen?|مالکیت
+# نوشتن
+همهٔ اسم‌ها با حرف بزرگ شروع می‌شوند.
+"""
+
+let irrLesson = """
+# سه شکل اصلی را یکجا حفظ کنید
+مصدر، Präteritum و Partizip II
+# گروه‌های تغییر صدا
+bleiben, blieb, geblieben|ei, ie, ie
+fliegen, flog, geflogen|ie, o, o
+finden, fand, gefunden|i, a, u
+nehmen, nahm, genommen|e, a, o
+geben, gab, gegeben|e, a, e
+fahren, fuhr, gefahren|a, u, a
+# فعل‌های مختلط
+bringen, brachte, gebracht|تغییر ریشه با پسوند te و t
+denken, dachte, gedacht|فکر کردن
+wissen, wusste, gewusst|دانستن
+"""
