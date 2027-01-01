@@ -7,6 +7,8 @@ struct Verb: Codable, Hashable {
     let pres: [String]
     let prat: String
     let perf: String
+    let past: [String]
+    let imp: [String]
     var short: String { "er \(pres[2]) · \(prat) · \(perf)" }
 }
 
@@ -19,6 +21,10 @@ struct Word: Codable, Identifiable, Hashable {
     let exfa: String
     let op: String
     let verb: Verb?
+    let syn: String
+    let ant: String
+    let komp: String?
+    let sup: String?
     var title: String { verb?.inf ?? de }
     var id: Int { n }
     var color: Color {
@@ -126,8 +132,10 @@ final class Store: ObservableObject {
 }
 
 let brand = Color(red: 0.757, green: 0.071, blue: 0.122)
-let brandGradient = LinearGradient(colors: [Color(red: 0.482, green: 0.027, blue: 0.063), Color(red: 0.757, green: 0.071, blue: 0.122)], startPoint: .topLeading, endPoint: .bottomTrailing)
+let brandGradient = LinearGradient(colors: [Color(red: 0.76, green: 0.07, blue: 0.12), Color(red: 0.95, green: 0.32, blue: 0.22), Color(red: 1.0, green: 0.58, blue: 0.20)], startPoint: .topLeading, endPoint: .bottomTrailing)
 
+let groupColors: [Color] = [.pink, .red, .purple, .orange, .brown, .indigo, .blue, .cyan, .green, .teal, .mint, .pink, .purple, .orange, .blue]
+let canvas = LinearGradient(colors: [Color.orange.opacity(0.10), Color.pink.opacity(0.07), Color.blue.opacity(0.10)], startPoint: .top, endPoint: .bottom)
 let groupIcons = ["person.2.fill", "heart.fill", "tshirt.fill", "fork.knife", "house.fill", "clock.fill", "book.fill", "briefcase.fill", "cart.fill", "tram.fill", "leaf.fill", "paintpalette.fill", "gamecontroller.fill", "figure.walk", "textformat.abc"]
 
 @main
@@ -199,7 +207,7 @@ struct HomeView: View {
                 }
                 .padding()
             }
-            .background(brand.opacity(0.06))
+            .background(canvas.ignoresSafeArea())
             .navigationTitle("واژه‌نامه A1")
         }
     }
@@ -238,7 +246,7 @@ struct HomeView: View {
                 DetailView(word: w)
             } label: {
                 HStack(spacing: 14) {
-                    IconBadge(name: "sun.max.fill", color: brand)
+                    IconBadge(name: "sun.max.fill", color: .orange)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("لغت امروز").font(.caption).foregroundColor(.secondary)
                         German(text: w.title).font(.headline).foregroundColor(w.color)
@@ -254,7 +262,7 @@ struct HomeView: View {
     func tile(_ i: Int, _ group: String) -> some View {
         let list = words(inGroup: group)
         let done = list.filter { store.known.contains($0.n) }.count
-        let color = brand
+        let color = groupColors[i % groupColors.count]
         return NavigationLink {
             GroupView(group: group)
         } label: {
@@ -268,7 +276,11 @@ struct HomeView: View {
                 ProgressView(value: Double(done), total: Double(max(list.count, 1))).tint(color)
                 Text("\(done) از \(list.count)").font(.caption).foregroundColor(.secondary)
             }
-            .modifier(Panel())
+            .padding(14)
+            .background(color.opacity(0.14))
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: color.opacity(0.18), radius: 8, y: 5)
         }
     }
 }
@@ -320,10 +332,10 @@ enum Mode: String, Identifiable, CaseIterable {
     }
     var color: Color {
         switch self {
-        case .cards: return brand
-        case .quiz: return brand
-        case .listen: return brand
-        case .article: return brand
+        case .cards: return .teal
+        case .quiz: return .indigo
+        case .listen: return .orange
+        case .article: return .pink
         }
     }
 }
@@ -394,7 +406,7 @@ struct PracticeView: View {
                 }
                 .padding()
             }
-            .background(brand.opacity(0.06))
+            .background(canvas.ignoresSafeArea())
             .navigationTitle("تمرین")
             .sheet(item: $session) { SessionView(session: $0) }
         }
@@ -424,6 +436,20 @@ struct VerbSections: View {
                 if !verb.pres[i].isEmpty {
                     line(persons[i], verb.pres[i])
                 }
+            }
+        }
+        Section("گذشته ساده (Präteritum)") {
+            ForEach(0..<6, id: \.self) { i in
+                if !verb.past[i].isEmpty {
+                    line(persons[i], verb.past[i])
+                }
+            }
+        }
+        if !verb.imp[0].isEmpty {
+            Section("امر (Imperativ)") {
+                line("du", verb.imp[0])
+                line("ihr", verb.imp[1])
+                line("Sie", verb.imp[2])
             }
         }
         Section("شکل‌های اصلی") {
@@ -763,6 +789,15 @@ struct DetailView: View {
     @EnvironmentObject var store: Store
     let word: Word
 
+    func degree(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundColor(.secondary)
+            Spacer()
+            Text(value).bold()
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
     var body: some View {
         List {
             Section {
@@ -782,10 +817,22 @@ struct DetailView: View {
                     Label("تلفظ جمله", systemImage: "speaker.wave.2")
                 }
             }
-            if !word.op.isEmpty {
-                Section("متضاد") { German(text: word.op) }
+            if let komp = word.komp, let sup = word.sup {
+                Section("درجه‌های صفت") {
+                    degree("Positiv", word.de)
+                    degree("Komparativ", komp)
+                    degree("Superlativ", sup)
+                }
+            }
+            if !word.syn.isEmpty {
+                Section("مترادف") { German(text: word.syn) }
+            }
+            if !word.ant.isEmpty {
+                Section("متضاد") { German(text: word.ant) }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(canvas.ignoresSafeArea())
         .toolbar {
             Button { store.toggleStar(word.n) } label: {
                 Image(systemName: store.stars.contains(word.n) ? "star.fill" : "star")
