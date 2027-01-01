@@ -7,11 +7,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          mkdir -p build/Payload/Calc.app
-          xcrun --sdk iphoneos swiftc -target arm64-apple-ios15.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -parse-as-library -O App.swift -o build/Payload/Calc.app/Calc
-          cp Info.plist build/Payload/Calc.app/
-          cd build && zip -r ../Calc.ipa Payload
+          APP=build/Payload/Wort.app
+          mkdir -p $APP
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -parse-as-library -O App.swift -o $APP/Wort
+          cp Info.plist words.json $APP/
+          sips -z 120 120 Icon.png --out $APP/AppIcon60x60@2x.png
+          sips -z 180 180 Icon.png --out $APP/AppIcon60x60@3x.png
+          cd build && zip -r ../Wortschatz.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Calc-ipa
-          path: Calc.ipa
+          name: Wortschatz-ipa
+          path: Wortschatz.ipa
