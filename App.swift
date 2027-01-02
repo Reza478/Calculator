@@ -70,13 +70,14 @@ struct Book: Codable {
     }
 }
 
-let levels = ["A1", "A2", "B1", "B2", "C1"]
+let levels = ["A1", "A2", "B1", "B2", "C1", "C2"]
 let levelColors: [Color] = [
     Color(red: 0.76, green: 0.07, blue: 0.12),
     Color(red: 0.07, green: 0.52, blue: 0.24),
     Color(red: 0.08, green: 0.38, blue: 0.80),
     Color(red: 0.50, green: 0.30, blue: 0.16),
-    Color(red: 0.86, green: 0.22, blue: 0.52)
+    Color(red: 0.86, green: 0.22, blue: 0.52),
+    Color(red: 0.36, green: 0.24, blue: 0.70)
 ]
 
 func pool(_ level: Int) -> [Word] {
@@ -859,7 +860,7 @@ struct ProfileView: View {
                     stat(L("تمرین امروز", "Practised today"), "calendar", store.today)
                 }
                 Section(L("پیشرفت در سطح‌ها", "Progress by level")) {
-                    ForEach(0..<5, id: \.self) { i in
+                    ForEach(0..<levels.count, id: \.self) { i in
                         let list = pool(i)
                         let done = list.filter { store.known.contains($0.n) }.count
                         ProgressView(value: Double(done), total: Double(max(list.count, 1))) {
@@ -983,7 +984,7 @@ struct LevelPicker: View {
     var body: some View {
         HStack(spacing: 8) {
             if all { chip(L("همه", "All"), -1) }
-            ForEach(0..<5, id: \.self) { chip(levels[$0], $0) }
+            ForEach(0..<levels.count, id: \.self) { chip(levels[$0], $0) }
         }
     }
     func chip(_ title: String, _ value: Int) -> some View {
@@ -1158,8 +1159,8 @@ struct Onboarding: View {
     @Binding var seen: Bool
     @State private var page = 0
     @AppStorage("lang") private var lang = ""
-    let pages = [("hand.wave.fill", L("خوش آمدید", "Welcome"), L("واژه‌نامه آلمانی – دری از A1 تا C1، ساخته رضا وفا.", "Welcome to your German dictionary, A1 to C1, by Reza Wafa.")),
-                 ("square.grid.2x2.fill", L("۵۰۰۰ لغت", "5000 words"), L("دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها.", "Categories, search, meanings, examples, pronunciation and verb forms.")),
+    let pages = [("hand.wave.fill", L("خوش آمدید", "Welcome"), L("واژه‌نامه آلمانی – دری از A1 تا C2، ساخته رضا وفا.", "Welcome to your German dictionary, A1 to C2, by Reza Wafa.")),
+                 ("square.grid.2x2.fill", L("۵۹۸۷ لغت", "5987 words"), L("دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها.", "Categories, search, meanings, examples, pronunciation and verb forms.")),
                  ("bolt.fill", L("تمرین هوشمند", "Smart practice"), L("فلش‌کارت، کوییز، تمرین شنیداری و مرور فاصله‌دار.", "Flashcards, quizzes, listening practice and spaced review.")),
                  ("graduationcap.fill", L("گرامر و پروفایل", "Grammar and profile"), L("گرامر را گام به گام بیاموزید، امتیاز بگیرید و پیشرفت خود را ببینید.", "Learn grammar step by step, earn XP and track your progress."))]
     var body: some View {
@@ -2377,7 +2378,7 @@ wissen, wusste, gewusst|دانستن
 
 var isEnglish: Bool { UserDefaults.standard.string(forKey: "lang") == "en" }
 func L(_ fa: String, _ en: String) -> String { isEnglish ? en : fa }
-let englishNames: [String: String] = ["انسان و خانواده": "People and family","بدن و صحت": "Body and health","لباس و اشیای شخصی": "Clothes and belongings","خوردن و نوشیدن": "Food and drink","خانه و زندگی": "Home and living","اعداد و وقت": "Numbers and time","مکتب و زبان": "School and language","کار و مسلک": "Work and careers","خرید و پول": "Shopping and money","سفر و شهر": "Travel and city","طبیعت و هوا": "Nature and weather","رنگ‌ها و توصیف": "Colours and description","تفریح و ارتباطات": "Leisure and communication","فعل‌ها": "Verbs","کلمات دستوری و عبارات": "Function words and phrases","خانواده و روابط": "Family and relationships","شخصیت و احساسات": "Personality and feelings","صحت و بدن": "Health and body","خانه و وسایل": "Home and appliances","اشیا، مواد و تخنیک": "Objects, materials, technology","آموزش و زبان": "Education and language","اقتصاد، پول و خرید": "Economy, money, shopping","سفر، ترافیک و مکان‌ها": "Travel, traffic, places","طبیعت و محیط زیست": "Nature and environment","رسانه، فرهنگ و تفریح": "Media, culture, leisure","سیاست، جامعه و قانون": "Politics, society, law","گفتگو و ارتباط": "Conversation","کارهای روزمره و حرکت": "Daily routines and movement","برنامه، تغییر و نتیجه": "Plans, change, results","تفکر، نظر و گفتگو": "Thinking and opinions","صفت‌ها و توصیف": "Adjectives","وقت، مقدار و اندازه": "Time, amount, size","کلمات دستوری و ربط": "Grammar words","مفاهیم و کلمات عمومی": "General concepts","تغییر، روند و تأثیر": "Change and impact","احساسات و حالات": "Emotions","شخصیت و اخلاق": "Character and ethics","علم، تحقیق و مفاهیم اکادمیک": "Science and academia","عبارات و اصطلاحات": "Phrases and idioms","همه": "All","اسم": "Noun","فعل": "Verb","صفت": "Adjective","قید": "Adverb","قید و سایر": "Adverb/other","ضمیر": "Pronoun","حرف اضافه": "Preposition","حرف ربط": "Conjunction","کلمه پرسشی": "Question word","عدد": "Number","اصطلاح": "Idiom","سایر": "Other","بدون مفعول": "No object","ترکیب ثابت": "Fixed expression","مصدر فعل دیگر (Modalverb)": "Modal verb"]
+let englishNames: [String: String] = ["لغات C2": "C2 vocabulary","انسان و خانواده": "People and family","بدن و صحت": "Body and health","لباس و اشیای شخصی": "Clothes and belongings","خوردن و نوشیدن": "Food and drink","خانه و زندگی": "Home and living","اعداد و وقت": "Numbers and time","مکتب و زبان": "School and language","کار و مسلک": "Work and careers","خرید و پول": "Shopping and money","سفر و شهر": "Travel and city","طبیعت و هوا": "Nature and weather","رنگ‌ها و توصیف": "Colours and description","تفریح و ارتباطات": "Leisure and communication","فعل‌ها": "Verbs","کلمات دستوری و عبارات": "Function words and phrases","خانواده و روابط": "Family and relationships","شخصیت و احساسات": "Personality and feelings","صحت و بدن": "Health and body","خانه و وسایل": "Home and appliances","اشیا، مواد و تخنیک": "Objects, materials, technology","آموزش و زبان": "Education and language","اقتصاد، پول و خرید": "Economy, money, shopping","سفر، ترافیک و مکان‌ها": "Travel, traffic, places","طبیعت و محیط زیست": "Nature and environment","رسانه، فرهنگ و تفریح": "Media, culture, leisure","سیاست، جامعه و قانون": "Politics, society, law","گفتگو و ارتباط": "Conversation","کارهای روزمره و حرکت": "Daily routines and movement","برنامه، تغییر و نتیجه": "Plans, change, results","تفکر، نظر و گفتگو": "Thinking and opinions","صفت‌ها و توصیف": "Adjectives","وقت، مقدار و اندازه": "Time, amount, size","کلمات دستوری و ربط": "Grammar words","مفاهیم و کلمات عمومی": "General concepts","تغییر، روند و تأثیر": "Change and impact","احساسات و حالات": "Emotions","شخصیت و اخلاق": "Character and ethics","علم، تحقیق و مفاهیم اکادمیک": "Science and academia","عبارات و اصطلاحات": "Phrases and idioms","همه": "All","اسم": "Noun","فعل": "Verb","صفت": "Adjective","قید": "Adverb","قید و سایر": "Adverb/other","ضمیر": "Pronoun","حرف اضافه": "Preposition","حرف ربط": "Conjunction","کلمه پرسشی": "Question word","عدد": "Number","اصطلاح": "Idiom","سایر": "Other","بدون مفعول": "No object","ترکیب ثابت": "Fixed expression","مصدر فعل دیگر (Modalverb)": "Modal verb"]
 func trName(_ name: String) -> String { isEnglish ? (englishNames[name] ?? name) : name }
 
 let prepLessonEN = """
