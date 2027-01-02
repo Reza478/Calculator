@@ -71,7 +71,13 @@ struct Book: Codable {
 }
 
 let levels = ["A1", "A2", "B1", "B2", "C1"]
-let levelColors: [Color] = [.red, .green, .blue, .purple, .orange]
+let levelColors: [Color] = [
+    Color(red: 0.76, green: 0.07, blue: 0.12),
+    Color(red: 0.07, green: 0.52, blue: 0.24),
+    Color(red: 0.08, green: 0.38, blue: 0.80),
+    Color(red: 0.50, green: 0.30, blue: 0.16),
+    Color(red: 0.86, green: 0.22, blue: 0.52)
+]
 
 func pool(_ level: Int) -> [Word] {
     level < 0 ? Book.shared.words : Book.shared.words.filter { $0.lv == level }
@@ -331,9 +337,9 @@ struct HomeView: View {
         }
         .foregroundColor(.white)
         .padding(20)
-        .background(brandGradient)
+        .background(levelColors[level].gradient)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: brand.opacity(0.35), radius: 14, y: 8)
+        .shadow(color: levelColors[level].opacity(0.4), radius: 14, y: 8)
     }
 
     @ViewBuilder var wordOfDay: some View {
@@ -984,12 +990,13 @@ struct LevelPicker: View {
         Button { withAnimation { level = value } } label: {
             Text(title).font(.subheadline.bold())
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(level == value ? brand : brand.opacity(0.08))
+                .background(level == value ? tint(value) : tint(value).opacity(0.12))
                 .foregroundColor(level == value ? .white : .primary)
                 .clipShape(Capsule())
         }
         .buttonStyle(.borderless)
     }
+    func tint(_ value: Int) -> Color { value < 0 ? brand : levelColors[value] }
 }
 
 struct German: View {
@@ -1141,7 +1148,7 @@ struct SearchView: View {
                 }
             }
             .navigationTitle(L("جستجو", "Search"))
-            .searchable(text: $query, prompt: L("آلمانی یا دری", "German or meaning"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("آلمانی یا دری", "German or meaning"))
             .autocorrectionDisabled()
         }
     }
@@ -1380,42 +1387,139 @@ Wegen ___ Wetters bleiben wir hier.|des|dem|den
 
 struct PrepQuiz: View {
     @State private var items: [[String]]
-
-    init(source: String = quizText) {
-        _items = State(initialValue: pairs(source).shuffled())
-    }
     @State private var i = 0
     @State private var score = 0
     @State private var options: [String] = []
     @State private var picked: String?
-    var body: some View {
-        VStack(spacing: 16) {
-            if i < items.count {
-                Text("\(i + 1) / \(items.count)").foregroundColor(.secondary)
-                German(text: items[i][0]).font(.title2.bold()).modifier(Panel())
-                ForEach(options, id: \.self) { o in
-                    Button {
-                        if picked == nil { picked = o; if o == items[i][1] { score += 1 } }
-                    } label: {
-                        Text(o).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(picked == nil ? brand : o == items[i][1] ? .green : o == picked ? .red : .gray)
-                }
-                Button(L("بعدی", "Next")) { i += 1; load() }.disabled(picked == nil)
-            } else {
-                Text(L("\(score) از \(items.count) درست", "\(score) of \(items.count) correct")).font(.largeTitle.bold())
-                Button(L("دوباره", "Again")) { items.shuffle(); i = 0; score = 0; load() }
-            }
-            Spacer()
-        }
-        .padding()
-        .navigationTitle(L("آزمون", "Test"))
-        .onAppear { load() }
+
+    init(source: String = quizText) {
+        _items = State(initialValue: pairs(source).shuffled())
     }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if i < items.count {
+                    progress
+                    sentence
+                    ForEach(Array(options.enumerated()), id: \.element) { n, o in
+                        option(["A", "B", "C"][n % 3], o)
+                    }
+                    if picked != nil { feedback }
+                } else {
+                    result
+                }
+            }
+            .padding()
+        }
+        .background(canvas.ignoresSafeArea())
+        .navigationTitle(L("آزمون", "Quiz"))
+        .onAppear { if options.isEmpty { load() } }
+    }
+
+    var progress: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text(L("سؤال \(i + 1) از \(items.count)", "Question \(i + 1) of \(items.count)")).font(.subheadline.bold())
+                Spacer()
+                Label("\(score)", systemImage: "star.fill").font(.subheadline.bold()).foregroundColor(.orange)
+            }
+            ProgressView(value: Double(i), total: Double(items.count)).tint(brand)
+        }
+    }
+
+    var sentence: some View {
+        let answer = picked == nil ? "_____" : items[i][1]
+        return VStack(spacing: 10) {
+            Text(L("جای خالی را پر کنید", "Fill in the gap")).font(.caption).opacity(0.85)
+            Text(items[i][0].replacingOccurrences(of: "___", with: answer))
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .environment(\.layoutDirection, .leftToRight)
+        }
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity, minHeight: 140)
+        .padding()
+        .background(brandGradient)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    func option(_ letter: String, _ o: String) -> some View {
+        let right = picked != nil && o == items[i][1]
+        let wrong = picked == o && o != items[i][1]
+        let color: Color = right ? .green : wrong ? .red : brand
+        return Button {
+            guard picked == nil else { return }
+            picked = o
+            if o == items[i][1] { score += 1 }
+        } label: {
+            HStack(spacing: 14) {
+                Text(letter).font(.headline).foregroundColor(.white)
+                    .frame(width: 36, height: 36).background(color).clipShape(Circle())
+                Text(o).font(.title3.bold()).foregroundColor(.primary)
+                Spacer()
+                if right { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+                if wrong { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .padding(14)
+            .background(right || wrong ? color.opacity(0.18) : cardColor)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(color.opacity(right || wrong ? 1 : 0.15), lineWidth: 2))
+        }
+    }
+
+    var feedback: some View {
+        VStack(spacing: 10) {
+            Text(picked == items[i][1] ? "Sehr gut! 🎉" : L("جواب درست: \(items[i][1])", "Correct answer: \(items[i][1])")).font(.headline)
+            ActionButton(title: L("ادامه", "Continue"), icon: "arrow.forward", color: brand, filled: true) {
+                i += 1
+                load()
+            }
+        }
+        .modifier(Panel())
+    }
+
+    var result: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "trophy.fill").font(.system(size: 80)).foregroundColor(.orange)
+            Text(L("\(score) از \(items.count) درست", "\(score) of \(items.count) correct")).font(.largeTitle.bold())
+            ActionButton(title: L("دوباره", "Again"), icon: "arrow.clockwise", color: brand, filled: true) {
+                items.shuffle()
+                i = 0
+                score = 0
+                load()
+            }
+        }
+        .padding(.top, 40)
+    }
+
     func load() {
         picked = nil
         if i < items.count { options = Array(items[i][1...3]).shuffled() }
+    }
+}
+
+struct ActionButton: View {
+    let title: String
+    let icon: String
+    let color: Color
+    var filled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.title3.bold())
+                Text(title).font(.subheadline.bold())
+            }
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(filled ? color : color.opacity(0.16))
+            .foregroundColor(filled ? .white : color)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(color, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1657,17 +1761,17 @@ struct Builder: View {
         if checked {
             Text(right ? L("درست است ✅", "Correct ✅") : L("جواب: \(w.ex)", "Answer: \(w.ex)")).foregroundColor(right ? .green : .red)
         }
-        HStack {
-            Button(L("راهنمایی", "Hint")) { hint(w) }
-            Button(L("پاک", "Clear")) { picked = []; checked = false }
-            Button(L("رد کردن", "Skip")) { count += 1; load() }
-            Spacer()
-            Button(checked ? L("بعدی", "Next") : L("بررسی", "Check")) {
-                if checked { count += 1; load() } else { checked = true; if right { score += 1 } }
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(picked.count < parts.count)
+        HStack(spacing: 10) {
+            ActionButton(title: L("راهنمایی", "Hint"), icon: "lightbulb.fill", color: .orange) { hint(w) }
+            ActionButton(title: L("پاک کردن", "Clear"), icon: "trash.fill", color: .red) { picked = []; checked = false }
+            ActionButton(title: L("رد کردن", "Skip"), icon: "forward.fill", color: .blue) { count += 1; load() }
         }
+        ActionButton(title: checked ? L("جمله بعدی", "Next sentence") : L("بررسی", "Check"),
+                     icon: checked ? "arrow.forward" : "checkmark", color: .green, filled: true) {
+            if checked { count += 1; load() } else { checked = true; if right { score += 1 } }
+        }
+        .disabled(!checked && picked.count < parts.count)
+        .opacity(!checked && picked.count < parts.count ? 0.4 : 1)
     }
 
     func hint(_ w: Word) {
