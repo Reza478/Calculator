@@ -157,11 +157,19 @@ let brand = Color(red: 0.757, green: 0.071, blue: 0.122)
 let brandGradient = LinearGradient(colors: [Color(red: 0.76, green: 0.07, blue: 0.12), Color(red: 0.95, green: 0.32, blue: 0.22), Color(red: 1.0, green: 0.58, blue: 0.20)], startPoint: .topLeading, endPoint: .bottomTrailing)
 
 let groupColors: [Color] = [.pink, .red, .purple, .orange, .brown, .indigo, .blue, .cyan, .green, .teal, .mint, .pink, .purple, .orange, .blue]
-let canvas = LinearGradient(colors: [Color.orange.opacity(0.10), Color.pink.opacity(0.07), Color.blue.opacity(0.10)], startPoint: .top, endPoint: .bottom)
+func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+    Color(uiColor: UIColor { t in
+        let v = t.userInterfaceStyle == .dark ? dark : light
+        return UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+    })
+}
+let cardColor = dyn(0xFFFFFF, 0x1F1A1D)
+let canvas = LinearGradient(colors: [dyn(0xFDF1F3, 0x120E10), dyn(0xF7F4FB, 0x0E0C12)], startPoint: .top, endPoint: .bottom)
 
 @main
 struct WortApp: App {
     @StateObject private var store = Store()
+    @AppStorage("tab") private var tab = 0
     @AppStorage("theme") private var theme = 0
     @AppStorage("seen") private var seen = false
     @AppStorage("lang") private var lang = ""
@@ -169,12 +177,12 @@ struct WortApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView {
-                HomeView().tabItem { Label(L("خانه", "Home"), systemImage: "house.fill") }
-                SearchView().tabItem { Label(L("جستجو", "Search"), systemImage: "magnifyingglass") }
-                GrammarView().tabItem { Label(L("گرامر", "Grammar"), systemImage: "graduationcap.fill") }
-                PracticeView().tabItem { Label(L("تمرین", "Practice"), systemImage: "bolt.fill") }
-                ProfileView().tabItem { Label(L("پروفایل", "Profile"), systemImage: "person.fill") }
+            TabView(selection: $tab) {
+                HomeView().tabItem { Label(L("خانه", "Home"), systemImage: "house.fill") }.tag(0)
+                SearchView().tabItem { Label(L("جستجو", "Search"), systemImage: "magnifyingglass") }.tag(1)
+                GrammarView().tabItem { Label(L("گرامر", "Grammar"), systemImage: "graduationcap.fill") }.tag(2)
+                PracticeView().tabItem { Label(L("تمرین", "Practice"), systemImage: "bolt.fill") }.tag(3)
+                ProfileView().tabItem { Label(L("پروفایل", "Profile"), systemImage: "person.fill") }.tag(4)
             }
             .id(lang)
             .environmentObject(store)
@@ -209,9 +217,9 @@ struct Panel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+            .background(cardColor)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .shadow(color: brand.opacity(0.08), radius: 12, y: 5)
     }
 }
 
@@ -220,72 +228,112 @@ struct IconBadge: View {
     let color: Color
     var body: some View {
         Image(systemName: name)
-            .font(.title3)
-            .foregroundColor(.white)
-            .frame(width: 46, height: 46)
-            .background(color.gradient)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .font(.title2)
+            .foregroundStyle(color.gradient)
+            .frame(width: 54, height: 54)
+            .background(color.opacity(0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+struct Ring: View {
+    let part: Double
+    let color: Color
+    var size: CGFloat = 48
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.22), lineWidth: size / 10)
+            Circle().trim(from: 0, to: part)
+                .stroke(color, style: StrokeStyle(lineWidth: size / 10, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(Int(part * 100))%").font(.system(size: size / 4.2, weight: .bold))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+struct Flag: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.black
+            Color(red: 0.86, green: 0.05, blue: 0.1)
+            Color(red: 1.0, green: 0.78, blue: 0.1)
+        }
+        .frame(width: 50, height: 32)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .rotationEffect(.degrees(-10))
     }
 }
 
 struct HomeView: View {
     @EnvironmentObject var store: Store
     @AppStorage("level") private var level = 0
-    let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+    @AppStorage("tab") private var tab = 0
+    @State private var session: Session?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
+                    header
                     hero
                     LevelPicker(level: $level)
                     wordOfDay
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(Array(Book.shared.groups(level).enumerated()), id: \.element) { i, group in
-                            tile(i, group)
-                        }
+                    HStack(spacing: 10) {
+                        area(L("لغات", "Vocabulary"), "book.fill", brand, 1)
+                        area(L("گرامر", "Grammar"), "building.columns.fill", .blue, 2)
+                        area(L("تمرین", "Practice"), "pencil", .green, 3)
+                    }
+                    daily
+                    Text(L("دسته‌بندی‌ها", "Categories")).font(.title3.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Array(Book.shared.groups(level).enumerated()), id: \.element) { i, group in
+                        tile(i, group)
                     }
                 }
                 .padding()
             }
             .background(canvas.ignoresSafeArea())
-            .navigationTitle("Einfach Deutsch")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("Einfach Deutsch")
-                        .font(.title2.weight(.heavy))
-                        .foregroundColor(brand)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $session) { SessionView(session: $0) }
         }
+    }
+
+    var header: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Flag()
+                HStack(spacing: 6) {
+                    Text("Einfach").foregroundColor(.primary)
+                    Text("Deutsch").foregroundColor(brand)
+                }
+                .font(.title.weight(.heavy))
+                .environment(\.layoutDirection, .leftToRight)
+            }
+            Text("Lernen • Üben • Bestehen").font(.caption).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     var hero: some View {
         let list = pool(level)
-        let total = max(list.count, 1)
         let done = list.filter { store.known.contains($0.n) }.count
-        let part = Double(done) / Double(total)
-        return HStack(spacing: 18) {
-            ZStack {
-                Circle().stroke(Color.white.opacity(0.25), lineWidth: 10)
-                Circle().trim(from: 0, to: part)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(Int(part * 100))٪").font(.headline)
-            }
-            .frame(width: 86, height: 86)
+        let part = Double(done) / Double(max(list.count, 1))
+        return HStack {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L("\(done) از \(total) لغت \(levels[level])", "\(done) of \(total) \(levels[level]) words")).font(.title3.bold())
+                Text(levels[level]).font(.headline).padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Color.yellow).foregroundColor(.black).clipShape(Capsule())
+                Text("\(done)").font(.system(size: 42, weight: .heavy))
+                Text(L("لغت یاد گرفته شده از \(list.count)", "of \(list.count) words learned"))
                 Label(L("\(store.streak) روز پیاپی", "\(store.streak)-day streak"), systemImage: "flame.fill")
-                Label(L("امروز \(store.today) تمرین", "\(store.today) answers today"), systemImage: "checkmark.seal.fill")
             }
             Spacer()
+            Ring(part: part, color: .white, size: 100)
         }
         .foregroundColor(.white)
         .padding(20)
         .background(brandGradient)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: brand.opacity(0.35), radius: 14, y: 8)
     }
 
     @ViewBuilder var wordOfDay: some View {
@@ -293,20 +341,48 @@ struct HomeView: View {
         if !all.isEmpty {
             let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
             let w = all[(day * 37) % all.count]
-            NavigationLink {
-                DetailView(word: w)
-            } label: {
-                HStack(spacing: 14) {
-                    IconBadge(name: "sun.max.fill", color: .orange)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L("لغت امروز", "Word of the day")).font(.caption).foregroundColor(.secondary)
-                        German(text: w.title).font(.headline).foregroundColor(w.color)
-                        Text(w.meaning).foregroundColor(.primary)
+            HStack {
+                NavigationLink {
+                    DetailView(word: w)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L("لغت امروز", "Word of the day")).font(.caption.bold()).foregroundColor(brand)
+                        German(text: w.title).font(.title2.bold()).foregroundColor(w.color)
+                        Text(w.meaning).foregroundColor(.secondary)
                     }
                     Spacer()
                 }
-                .modifier(Panel())
+                Button { store.say(w.title) } label: {
+                    IconBadge(name: "speaker.wave.2.fill", color: brand)
+                }
             }
+            .modifier(Panel())
+        }
+    }
+
+    var daily: some View {
+        HStack(spacing: 12) {
+            IconBadge(name: "trophy.fill", color: .orange)
+            VStack(alignment: .leading) {
+                Text(L("تمرین روزانه", "Daily practice")).font(.headline)
+                Text(L("امروز ۱۰ سؤال حل کنید", "Solve 10 questions today")).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Button(L("شروع", "Start")) { session = makeSession(.quiz, pool(level), limit: 10) }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        }
+        .modifier(Panel())
+    }
+
+    func area(_ title: String, _ icon: String, _ color: Color, _ target: Int) -> some View {
+        Button { tab = target } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.title).foregroundStyle(color.gradient)
+                Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 90)
+            .background(color.opacity(0.13))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
@@ -317,21 +393,20 @@ struct HomeView: View {
         return NavigationLink {
             GroupView(group: group, level: level)
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
                 IconBadge(name: icon(group), color: color)
-                Text(trName(group))
-                    .font(.subheadline.bold())
-                    .foregroundColor(.primary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
-                ProgressView(value: Double(done), total: Double(max(list.count, 1))).tint(color)
-                Text(L("\(done) از \(list.count)", "\(done) of \(list.count)")).font(.caption).foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(trName(group)).font(.headline).foregroundColor(.primary).multilineTextAlignment(.leading)
+                    Text(L("\(list.count) لغت", "\(list.count) words")).font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                Ring(part: Double(done) / Double(max(list.count, 1)), color: color)
+                Image(systemName: "chevron.forward").foregroundColor(.secondary)
             }
             .padding(14)
-            .background(color.opacity(0.14))
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .background(color.opacity(0.10))
+            .background(cardColor)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: color.opacity(0.18), radius: 8, y: 5)
         }
     }
 }
@@ -489,56 +564,59 @@ struct PracticeView: View {
     }
 }
 
-struct VerbSections: View {
+struct VerbCard: View {
     let verb: Verb
+    @State private var tense = 0
     let persons = ["ich", "du", "er/sie/es", "wir", "ihr", "sie/Sie"]
+    let tenses = ["Präsens", "Perfekt", "Präteritum", "Imperativ", "Konjunktiv I", "Konjunktiv II"]
 
     var body: some View {
-        Section("زمان حال (Präsens)") {
-            ForEach(0..<6, id: \.self) { i in
-                if !verb.pres[i].isEmpty {
-                    line(persons[i], verb.pres[i])
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(0..<tenses.count, id: \.self) { i in
+                        Button { tense = i } label: {
+                            Text(tenses[i]).font(.subheadline.bold())
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(tense == i ? brand : brand.opacity(0.08))
+                                .foregroundColor(tense == i ? .white : .primary)
+                                .clipShape(Capsule())
+                        }
+                    }
                 }
             }
-        }
-        Section("گذشته ساده (Präteritum)") {
-            ForEach(0..<6, id: \.self) { i in
-                if !verb.past[i].isEmpty {
-                    line(persons[i], verb.past[i])
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                HStack {
+                    Text(r.0).foregroundColor(.secondary)
+                    Spacer()
+                    Text(r.1).bold()
                 }
+                Divider()
             }
         }
-        if !verb.imp[0].isEmpty {
-            Section("امر (Imperativ)") {
-                line("du", verb.imp[0])
-                line("ihr", verb.imp[1])
-                line("Sie", verb.imp[2])
-            }
-        }
-        Section("Konjunktiv I") {
-            ForEach(0..<6, id: \.self) { i in
-                if !verb.k1[i].isEmpty { line(persons[i], verb.k1[i]) }
-            }
-        }
-        Section("Konjunktiv II") {
-            ForEach(0..<6, id: \.self) { i in
-                if !verb.k2[i].isEmpty { line(persons[i], verb.k2[i]) }
-            }
-        }
-        Section("شکل‌های اصلی") {
-            line("Infinitiv", verb.inf)
-            line("Präteritum", verb.prat)
-            line("Perfekt", verb.perf)
+        .environment(\.layoutDirection, .leftToRight)
+        .modifier(Panel())
+    }
+
+    var rows: [(String, String)] {
+        switch tense {
+        case 1: return perfect
+        case 3: return zip(["du", "ihr", "Sie"], verb.imp).filter { !$0.1.isEmpty }.map { ($0.0, $0.1) }
+        default:
+            let forms = tense == 0 ? verb.pres : tense == 2 ? verb.past : tense == 4 ? verb.k1 : verb.k2
+            return zip(persons, forms).filter { !$0.1.isEmpty }.map { ($0.0, $0.1) }
         }
     }
 
-    func line(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundColor(.secondary)
-            Spacer()
-            Text(value).bold()
+    var perfect: [(String, String)] {
+        var parts = verb.perf.split(separator: " ").map(String.init)
+        guard parts.count > 1, parts[0] == "hat" || parts[0] == "ist" else { return [("Perfekt", verb.perf)] }
+        let aux = parts.removeFirst() == "hat" ? ["habe", "hast", "hat", "haben", "habt", "haben"] : ["bin", "bist", "ist", "sind", "seid", "sind"]
+        let reflexive = ["mich", "dich", "sich", "uns", "euch", "sich"]
+        return (0..<6).map { i in
+            let rest = parts.map { $0 == "sich" ? reflexive[i] : $0 }.joined(separator: " ")
+            return (persons[i], aux[i] + " " + rest)
         }
-        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -651,10 +729,9 @@ struct QuizView: View {
                 ForEach(options, id: \.self) { option in
                     choice(option, deck[i])
                 }
-                Button(i + 1 == deck.count ? L("دیدن نتیجه", "See result") : L("بعدی", "Next")) { advance() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(picked == nil)
+                if picked != nil {
+                    feedback(picked == correct(deck[i]), correct(deck[i]))
+                }
             } else {
                 Spacer()
                 Image(systemName: "trophy.fill").font(.system(size: 80)).foregroundColor(.yellow)
@@ -664,6 +741,7 @@ struct QuizView: View {
             }
         }
         .padding()
+        .background(canvas.ignoresSafeArea())
         .onAppear { prepare() }
     }
 
@@ -716,22 +794,41 @@ struct QuizView: View {
 
     func choice(_ option: String, _ w: Word) -> some View {
         let isRight = option == correct(w)
-        var color = Color.gray.opacity(0.15)
-        if picked != nil && isRight { color = Color.green.opacity(0.35) }
-        if picked == option && !isRight { color = Color.red.opacity(0.35) }
+        let good = picked != nil && isRight
+        let bad = picked == option && !isRight
         return Button {
             guard picked == nil else { return }
             picked = option
             if isRight { score += 1 }
             store.answer(w.n, correct: isRight)
         } label: {
-            Text(option)
-                .font(.headline)
-                .foregroundColor(.primary)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(color)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            HStack {
+                Text(option).font(.headline).foregroundColor(.primary)
+                    .frame(maxWidth: .infinity)
+                if good { Image(systemName: "checkmark.circle.fill").foregroundColor(.green) }
+                if bad { Image(systemName: "xmark.circle.fill").foregroundColor(.red) }
+            }
+            .padding(.horizontal)
+            .frame(minHeight: 52)
+            .background(good ? Color.green.opacity(0.28) : bad ? Color.red.opacity(0.22) : cardColor)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
         }
+    }
+
+    func feedback(_ right: Bool, _ answer: String) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(right ? "Sehr gut! 🎉" : "Fast! 💪").font(.headline)
+                Text(right ? L("عالی است!", "Great!") : answer).font(.caption)
+            }
+            Spacer()
+            Button(i + 1 == deck.count ? L("دیدن نتیجه", "See result") : L("ادامه", "Continue")) { advance() }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        }
+        .padding()
+        .background((right ? Color.green : Color.orange).opacity(0.18))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -878,11 +975,20 @@ struct LevelPicker: View {
     @Binding var level: Int
     var all = false
     var body: some View {
-        Picker(L("سطح", "Level"), selection: $level) {
-            if all { Text(L("همه", "All")).tag(-1) }
-            ForEach(0..<5, id: \.self) { Text(levels[$0]).tag($0) }
+        HStack(spacing: 8) {
+            if all { chip(L("همه", "All"), -1) }
+            ForEach(0..<5, id: \.self) { chip(levels[$0], $0) }
         }
-        .pickerStyle(.segmented)
+    }
+    func chip(_ title: String, _ value: Int) -> some View {
+        Button { withAnimation { level = value } } label: {
+            Text(title).font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(level == value ? brand : brand.opacity(0.08))
+                .foregroundColor(level == value ? .white : .primary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.borderless)
     }
 }
 
@@ -902,20 +1008,23 @@ struct WordRow: View {
         NavigationLink {
             DetailView(word: word)
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
                     German(text: word.title).font(.headline).foregroundColor(word.color)
-                    if let v = word.verb {
-                        German(text: v.short).font(.caption).foregroundColor(brand)
-                    }
                     Text(word.meaning).foregroundColor(.secondary)
                     Tags(word: word)
                 }
                 Spacer()
                 if store.known.contains(word.n) {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(brand)
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
                 }
+                Button { store.say(word.title) } label: {
+                    Image(systemName: "speaker.wave.2.fill").foregroundColor(brand)
+                        .frame(width: 38, height: 38).background(brand.opacity(0.1)).clipShape(Circle())
+                }
+                .buttonStyle(.borderless)
             }
+            .padding(.vertical, 4)
         }
     }
 }
@@ -924,61 +1033,75 @@ struct DetailView: View {
     @EnvironmentObject var store: Store
     let word: Word
 
-    func degree(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundColor(.secondary)
-            Spacer()
-            Text(value).bold()
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                VStack(spacing: 12) {
+                    German(text: word.title).font(.system(size: 38, weight: .heavy)).foregroundColor(word.color)
+                        .multilineTextAlignment(.center)
+                    Button { store.say(word.title) } label: {
+                        Label(L("تلفظ", "Listen"), systemImage: "speaker.wave.2.fill").font(.headline)
+                            .padding(.horizontal, 28).padding(.vertical, 10)
+                            .background(brand.opacity(0.12)).clipShape(Capsule())
+                    }
+                    Text(word.meaning).font(.title2.bold()).multilineTextAlignment(.center)
+                    ScrollView(.horizontal, showsIndicators: false) { Tags(word: word) }
+                }
+                .frame(maxWidth: .infinity)
+                .modifier(Panel())
+
+                if let v = word.verb {
+                    VerbCard(verb: v)
+                }
+                card(L("مثال", "Example"), "lightbulb.fill") {
+                    German(text: word.ex).font(.title3)
+                    Text(word.exMeaning).foregroundColor(.secondary)
+                    Button { store.say(word.ex) } label: {
+                        Label(L("تلفظ جمله", "Pronounce sentence"), systemImage: "speaker.wave.2.fill")
+                    }
+                }
+                if let rek = word.rek {
+                    card(L("حرف اضافه و حالت", "Preposition and case"), "link") {
+                        German(text: "\(word.title) \(rek)").font(.headline)
+                    }
+                }
+                if let komp = word.komp, let sup = word.sup {
+                    card(L("درجه‌های صفت", "Comparison"), "chart.bar.fill") {
+                        German(text: "\(word.de)  →  \(komp)  →  \(sup)").font(.headline)
+                    }
+                }
+                if !word.syn.isEmpty {
+                    card(L("مترادف", "Synonyms"), "equal.circle.fill") { German(text: word.syn) }
+                }
+                if !word.ant.isEmpty {
+                    card(L("متضاد", "Antonyms"), "arrow.left.arrow.right") { German(text: word.ant) }
+                }
+                HStack(spacing: 12) {
+                    Button { store.toggleStar(word.n) } label: {
+                        Label(L("علاقه‌مندی", "Favourite"), systemImage: store.stars.contains(word.n) ? "heart.fill" : "heart")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button { store.answer(word.n, correct: true) } label: {
+                        Label(L("یاد دارم", "I know it"), systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.known.contains(word.n))
+                }
+                .controlSize(.large)
+            }
+            .padding()
         }
-        .environment(\.layoutDirection, .leftToRight)
+        .background(canvas.ignoresSafeArea())
     }
 
-    var body: some View {
-        List {
-            Section {
-                German(text: word.title).font(.largeTitle.bold()).foregroundColor(word.color)
-                Tags(word: word)
-                Text(word.meaning).font(.title2)
-                Button { store.say(word.title) } label: {
-                    Label(L("تلفظ لغت", "Pronounce word"), systemImage: "speaker.wave.2.fill")
-                }
-            }
-            if let rek = word.rek {
-                Section(L("حرف اضافه و حالت", "Preposition and case")) {
-                    German(text: "\(word.title) \(rek)").font(.headline)
-                }
-            }
-            if let v = word.verb {
-                VerbSections(verb: v)
-            }
-            Section(L("مثال", "Example")) {
-                German(text: word.ex).font(.title3)
-                Text(word.exMeaning)
-                Button { store.say(word.ex) } label: {
-                    Label(L("تلفظ جمله", "Pronounce sentence"), systemImage: "speaker.wave.2")
-                }
-            }
-            if let komp = word.komp, let sup = word.sup {
-                Section(L("درجه‌های صفت", "Comparison")) {
-                    degree("Positiv", word.de)
-                    degree("Komparativ", komp)
-                    degree("Superlativ", sup)
-                }
-            }
-            if !word.syn.isEmpty {
-                Section(L("مترادف", "Synonyms")) { German(text: word.syn) }
-            }
-            if !word.ant.isEmpty {
-                Section(L("متضاد", "Antonyms")) { German(text: word.ant) }
-            }
+    func card<C: View>(_ title: String, _ icon: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: icon).font(.subheadline.bold()).foregroundColor(brand)
+            content()
         }
-        .scrollContentBackground(.hidden)
-        .background(canvas.ignoresSafeArea())
-        .toolbar {
-            Button { store.toggleStar(word.n) } label: {
-                Image(systemName: store.stars.contains(word.n) ? "star.fill" : "star")
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(Panel())
     }
 }
 
@@ -1077,11 +1200,18 @@ struct StudentCard: View {
         let r = ranks.lastIndex { store.xp >= $0.0 } ?? 0
         let next = r < ranks.count - 1 ? ranks[r + 1].0 : max(store.xp, 1)
         return VStack(spacing: 12) {
-            Text(ranks[r].1).font(.system(size: 60)).frame(width: 110, height: 110)
-                .background(brand.opacity(0.1)).clipShape(Circle())
+            Text(ranks[r].1).font(.system(size: 56)).frame(width: 112, height: 112)
+                .background(cardColor).clipShape(Circle())
+                .overlay(Circle().stroke(brandGradient, lineWidth: 5))
+                .overlay(alignment: .bottomTrailing) { Text("👑").font(.title2) }
             TextField(L("نام خود را بنویسید", "Enter your name"), text: $name).font(.title2.bold()).multilineTextAlignment(.center)
             Text("\(ranks[r].2) · \(store.xp) XP").foregroundColor(brand)
             ProgressView(value: Double(min(store.xp, next)), total: Double(next))
+            HStack {
+                stat("book.fill", store.known.count, L("لغت", "Words"), brand)
+                stat("checkmark.circle.fill", store.today, L("تمرین امروز", "Today"), .green)
+                stat("flame.fill", store.streak, L("روز", "Days"), .orange)
+            }
             HStack {
                 ForEach(0..<ranks.count, id: \.self) { i in
                     Text(ranks[i].1).font(.title2).opacity(i <= r ? 1 : 0.3).frame(maxWidth: .infinity)
@@ -1089,6 +1219,15 @@ struct StudentCard: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    func stat(_ icon: String, _ value: Int, _ title: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).foregroundColor(color)
+            Text("\(value)").font(.title3.bold())
+            Text(title).font(.caption2).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1858,12 +1997,18 @@ struct GrammarView: View {
         }
     }
     func label(_ fa: String, _ de: String, _ icon: String, _ color: Color) -> some View {
-        HStack(spacing: 14) {
+        let tags = ["Perfekt & Präteritum": "A2", "Passiv": "B1", "Konjunktiv II": "B1", "Nebensätze": "A2",
+                    "Adjektivdeklination": "A2", "Verben mit Präpositionen": "B1", "Unregelmäßige Verben": "A2"]
+        return HStack(spacing: 14) {
             IconBadge(name: icon, color: color)
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(fa).font(.headline)
                 Text(de).font(.caption).foregroundColor(.secondary)
             }
+            Spacer()
+            Text(tags[de] ?? "A1").font(.caption.bold()).foregroundColor(brand)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(brand.opacity(0.1)).clipShape(Capsule())
         }
         .padding(.vertical, 6)
     }
