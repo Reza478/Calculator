@@ -1160,7 +1160,7 @@ struct Onboarding: View {
     @State private var page = 0
     @AppStorage("lang") private var lang = ""
     let pages = [("hand.wave.fill", L("خوش آمدید", "Welcome"), L("واژه‌نامه آلمانی – دری از A1 تا C2، ساخته رضا وفا.", "Welcome to your German dictionary, A1 to C2, by Reza Wafa.")),
-                 ("square.grid.2x2.fill", L("۵۹۸۷ لغت", "5987 words"), L("دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها.", "Categories, search, meanings, examples, pronunciation and verb forms.")),
+                 ("square.grid.2x2.fill", L("۶۶۱۵ لغت", "6615 words"), L("دسته‌بندی‌ها، جستجو، معنی، مثال، تلفظ و صرف فعل‌ها.", "Categories, search, meanings, examples, pronunciation and verb forms.")),
                  ("bolt.fill", L("تمرین هوشمند", "Smart practice"), L("فلش‌کارت، کوییز، تمرین شنیداری و مرور فاصله‌دار.", "Flashcards, quizzes, listening practice and spaced review.")),
                  ("graduationcap.fill", L("گرامر و پروفایل", "Grammar and profile"), L("گرامر را گام به گام بیاموزید، امتیاز بگیرید و پیشرفت خود را ببینید.", "Learn grammar step by step, earn XP and track your progress."))]
     var body: some View {
